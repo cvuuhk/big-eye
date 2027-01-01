@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define ZOOM_STEP 1.1f
@@ -25,8 +26,14 @@ typedef struct Viewer {
   SDL_Window *window;
   SDL_Renderer *renderer;
   SDL_Texture *texture;
+  int texture_width;
+  int texture_height;
   int image_width;
   int image_height;
+  int rvx;
+  int rvy;
+  int dvx;
+  int dvy;
   ViewMode view_mode;
   float view_center_x;
   float view_center_y;
@@ -44,6 +51,12 @@ static bool init_sdl(Viewer *viewer, const char *title);
 static bool load_image(const char *path, Image *image);
 static bool take_prefetched_image(Prefetcher *prefetcher, const char *path, Image *image);
 static bool create_texture_from_image(SDL_Renderer *renderer, const Image *image, SDL_Texture **texture);
+static void reset_orientation(Viewer *viewer);
+static void update_oriented_dimensions(Viewer *viewer);
+static void rotate_image_clockwise(Viewer *viewer);
+static void rotate_image_counterclockwise(Viewer *viewer);
+static void flip_image_horizontal(Viewer *viewer);
+static void flip_image_vertical(Viewer *viewer);
 static void reset_view(Viewer *viewer);
 static void clamp_view(Viewer *viewer);
 static float fit_scale(const Viewer *viewer, int output_width, int output_height);
@@ -134,8 +147,9 @@ static bool init_viewer(Viewer *viewer, const char *path) {
   const char *current_path = navigator_current(&viewer->navigator);
   Image image = {};
   if (!load_image(current_path, &image)) { return false; }
-  viewer->image_width = image.width;
-  viewer->image_height = image.height;
+  viewer->texture_width = image.width;
+  viewer->texture_height = image.height;
+  reset_orientation(viewer);
 
   if (!init_sdl(viewer, current_path)) {
     image_free(&image);
@@ -215,6 +229,60 @@ static bool create_texture_from_image(SDL_Renderer *renderer, const Image *image
   }
   *texture = new_texture;
   return true;
+}
+
+static void reset_orientation(Viewer *viewer) {
+  viewer->rvx = 1;
+  viewer->rvy = 0;
+  viewer->dvx = 0;
+  viewer->dvy = 1;
+  viewer->image_width = viewer->texture_width;
+  viewer->image_height = viewer->texture_height;
+}
+
+static void update_oriented_dimensions(Viewer *viewer) {
+  viewer->image_width = abs(viewer->rvx) * viewer->texture_width + abs(viewer->dvx) * viewer->texture_height;
+  viewer->image_height = abs(viewer->rvy) * viewer->texture_width + abs(viewer->dvy) * viewer->texture_height;
+  viewer->view_center_x = (float)viewer->image_width / 2.0f;
+  viewer->view_center_y = (float)viewer->image_height / 2.0f;
+  viewer->dragging = false;
+  clamp_view(viewer);
+}
+
+static void rotate_image_clockwise(Viewer *viewer) {
+  const int old_rvx = viewer->rvx;
+  const int old_rvy = viewer->rvy;
+  const int old_dvx = viewer->dvx;
+  const int old_dvy = viewer->dvy;
+  viewer->rvx = -old_rvy;
+  viewer->rvy = old_rvx;
+  viewer->dvx = -old_dvy;
+  viewer->dvy = old_dvx;
+  update_oriented_dimensions(viewer);
+}
+
+static void rotate_image_counterclockwise(Viewer *viewer) {
+  const int old_rvx = viewer->rvx;
+  const int old_rvy = viewer->rvy;
+  const int old_dvx = viewer->dvx;
+  const int old_dvy = viewer->dvy;
+  viewer->rvx = old_rvy;
+  viewer->rvy = -old_rvx;
+  viewer->dvx = old_dvy;
+  viewer->dvy = -old_dvx;
+  update_oriented_dimensions(viewer);
+}
+
+static void flip_image_horizontal(Viewer *viewer) {
+  viewer->rvx = -viewer->rvx;
+  viewer->dvx = -viewer->dvx;
+  update_oriented_dimensions(viewer);
+}
+
+static void flip_image_vertical(Viewer *viewer) {
+  viewer->rvy = -viewer->rvy;
+  viewer->dvy = -viewer->dvy;
+  update_oriented_dimensions(viewer);
 }
 
 static void reset_view(Viewer *viewer) {
@@ -508,21 +576,22 @@ static void handle_key(Viewer *viewer, SDL_Keycode key) {
   case SDLK_Q: viewer->running = false; break;
   case SDLK_S: set_actual_size(viewer); break;
   case SDLK_SPACE: toggle_view_mode_center(viewer); break;
-  case SDLK_EQUALS:
-  case SDLK_PLUS:
-  case SDLK_KP_PLUS: zoom_center(viewer, ZOOM_STEP); break;
-  case SDLK_MINUS:
-  case SDLK_KP_MINUS: zoom_center(viewer, 1.0f / ZOOM_STEP); break;
+  case SDLK_KP_PLUS:
+  case SDLK_RIGHTBRACKET: zoom_center(viewer, ZOOM_STEP); break;
+  case SDLK_KP_MINUS:
+  case SDLK_LEFTBRACKET: zoom_center(viewer, 1.0f / ZOOM_STEP); break;
+  case SDLK_H: rotate_image_counterclockwise(viewer); break;
+  case SDLK_L: rotate_image_clockwise(viewer); break;
+  case SDLK_MINUS: flip_image_vertical(viewer); break;
+  case SDLK_BACKSLASH: flip_image_horizontal(viewer); break;
   case SDLK_BACKSPACE:
   case SDLK_SLASH:
   case SDLK_0:
   case SDLK_KP_0:
   case SDLK_PERIOD: reset_view(viewer); break;
   case SDLK_J:
-  case SDLK_L:
   case SDLK_N: switch_image(viewer, 1); break;
   case SDLK_K:
-  case SDLK_H:
   case SDLK_P: switch_image(viewer, -1); break;
   default: break;
   }
@@ -544,8 +613,9 @@ static void switch_image(Viewer *viewer, int direction) {
 
     SDL_DestroyTexture(viewer->texture);
     viewer->texture = new_texture;
-    viewer->image_width = image.width;
-    viewer->image_height = image.height;
+    viewer->texture_width = image.width;
+    viewer->texture_height = image.height;
+    reset_orientation(viewer);
     image_free(&image);
     SDL_SetWindowTitle(viewer->window, path);
     reset_view(viewer);
@@ -590,16 +660,40 @@ static void render_frame(Viewer *viewer) {
   float offset_y = 0.0f;
   view_scale_and_offset(viewer, output_width, output_height, &scale, &offset_x, &offset_y);
 
-  const SDL_FRect dest = {
-      .x = offset_x,
-      .y = offset_y,
-      .w = (float)viewer->image_width * scale,
-      .h = (float)viewer->image_height * scale,
-  };
-
   SDL_SetRenderDrawColor(viewer->renderer, 0, 0, 0, SDL_ALPHA_OPAQUE);
   SDL_RenderClear(viewer->renderer);
-  SDL_RenderTexture(viewer->renderer, viewer->texture, nullptr, &dest);
+
+  if (viewer->rvx == 1 && viewer->rvy == 0 && viewer->dvx == 0 && viewer->dvy == 1) {
+    const SDL_FRect dest = {
+        .x = offset_x,
+        .y = offset_y,
+        .w = (float)viewer->image_width * scale,
+        .h = (float)viewer->image_height * scale,
+    };
+    SDL_RenderTexture(viewer->renderer, viewer->texture, nullptr, &dest);
+  } else {
+    const float texture_width = (float)viewer->texture_width;
+    const float texture_height = (float)viewer->texture_height;
+    const float min_x = (viewer->rvx < 0 ? texture_width * (float)viewer->rvx : 0.0f) +
+                        (viewer->dvx < 0 ? texture_height * (float)viewer->dvx : 0.0f);
+    const float min_y = (viewer->rvy < 0 ? texture_width * (float)viewer->rvy : 0.0f) +
+                        (viewer->dvy < 0 ? texture_height * (float)viewer->dvy : 0.0f);
+
+    const SDL_FPoint origin = {
+        .x = offset_x - min_x * scale,
+        .y = offset_y - min_y * scale,
+    };
+    const SDL_FPoint right = {
+        .x = offset_x + (texture_width * (float)viewer->rvx - min_x) * scale,
+        .y = offset_y + (texture_width * (float)viewer->rvy - min_y) * scale,
+    };
+    const SDL_FPoint down = {
+        .x = offset_x + (texture_height * (float)viewer->dvx - min_x) * scale,
+        .y = offset_y + (texture_height * (float)viewer->dvy - min_y) * scale,
+    };
+    SDL_RenderTextureAffine(viewer->renderer, viewer->texture, nullptr, &origin, &right, &down);
+  }
+
   SDL_RenderPresent(viewer->renderer);
 }
 
