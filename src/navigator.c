@@ -121,7 +121,7 @@ NavigatorInitResult navigator_init(const char *path) {
 
   struct dirent *entry;
   while ((entry = readdir(dir)) != nullptr) {
-    if (!image_format_from_path(entry->d_name, nullptr)) { continue; }
+    if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) { continue; }
 
     const size_t prefix_length = strlen(prefix);
     const size_t name_length = strlen(entry->d_name);
@@ -138,6 +138,10 @@ NavigatorInitResult navigator_init(const char *path) {
 
     struct stat info = {};
     if (stat(full_path, &info) != 0 || !S_ISREG(info.st_mode)) {
+      free(full_path);
+      continue;
+    }
+    if (!image_format_from_path(full_path, nullptr)) {
       free(full_path);
       continue;
     }
