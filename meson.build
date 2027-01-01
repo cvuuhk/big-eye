@@ -12,17 +12,78 @@ project(
     ],
 )
 
-sdl3 = dependency('sdl3', version: '>=3.2.0')
-libpng = dependency('libpng')
-threads = dependency('threads')
+cc = meson.get_compiler('c')
+libm = cc.find_library('m', required: false)
 
-executable(
-    'big-eye',
+sdl3 = dependency('sdl3', version: '>=3.2.0')
+threads = dependency('threads')
+libpng = dependency('libpng')
+libturbojpeg = dependency('libturbojpeg')
+libjxl = dependency('libjxl')
+libopenjp2 = dependency('libopenjp2')
+libtiff = dependency('libtiff-4')
+libwebp = dependency('libwebp')
+libnsgif = dependency('libnsgif')
+libavif = dependency('libavif')
+librsvg = dependency('librsvg-2.0')
+cairo = dependency('cairo')
+libheif = dependency('libheif', required: false)
+libavformat = dependency('libavformat', required: false)
+libavcodec = dependency('libavcodec', required: false)
+libavutil = dependency('libavutil', required: false)
+libswscale = dependency('libswscale', required: false)
+
+dependencies = [
+    sdl3,
+    threads,
+    libpng,
+    libturbojpeg,
+    libjxl,
+    libopenjp2,
+    libtiff,
+    libwebp,
+    libnsgif,
+    libavif,
+    librsvg,
+    cairo,
+]
+if libm.found()
+    dependencies += libm
+endif
+c_args = []
+if libheif.found()
+    dependencies += libheif
+    c_args += ['-DHAVE_LIBHEIF']
+elif libavformat.found() and libavcodec.found() and libavutil.found() and libswscale.found()
+    dependencies += [libavformat, libavcodec, libavutil, libswscale]
+    c_args += ['-DHAVE_LIBAV']
+endif
+
+sources = [
     'src/main.c',
     'src/bigeye_error.c',
+    'src/file_data.c',
     'src/image.c',
     'src/navigator.c',
     'src/prefetch.c',
-    dependencies: [sdl3, libpng, threads],
+    'src/decode_png.c',
+    'src/decode_jpeg.c',
+    'src/decode_jxl.c',
+    'src/decode_jpeg_2000.c',
+    'src/decode_tiff.c',
+    'src/decode_webp.c',
+    'src/decode_gif.c',
+    'src/decode_bmp.c',
+    'src/decode_tga.c',
+    'src/decode_heif.c',
+    'src/decode_avif.c',
+    'src/decode_svg.c',
+]
+
+executable(
+    'big-eye',
+    sources,
+    c_args: c_args,
+    dependencies: dependencies,
     install: true,
 )

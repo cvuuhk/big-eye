@@ -2,6 +2,8 @@
 
 #include "navigator.h"
 
+#include "image.h"
+
 #include <ctype.h>
 #include <dirent.h>
 #include <stdlib.h>
@@ -18,14 +20,6 @@ static char *duplicate_string(const char *text) {
   char *copy = malloc(length);
   if (copy != nullptr) { memcpy(copy, text, length); }
   return copy;
-}
-
-static bool ends_with_png(const char *name) {
-  const size_t length = strlen(name);
-  if (length < 4) { return false; }
-  const char *ext = name + length - 4;
-  return ext[0] == '.' && (ext[1] == 'p' || ext[1] == 'P') && (ext[2] == 'n' || ext[2] == 'N') &&
-         (ext[3] == 'g' || ext[3] == 'G');
 }
 
 static int natural_compare(const char *a, const char *b) {
@@ -127,7 +121,7 @@ NavigatorInitResult navigator_init(const char *path) {
 
   struct dirent *entry;
   while ((entry = readdir(dir)) != nullptr) {
-    if (!ends_with_png(entry->d_name)) { continue; }
+    if (!image_format_from_path(entry->d_name, nullptr)) { continue; }
 
     const size_t prefix_length = strlen(prefix);
     const size_t name_length = strlen(entry->d_name);
