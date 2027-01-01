@@ -374,6 +374,11 @@ static void handle_key(Viewer *viewer, SDL_Keycode key) {
   case SDLK_KP_PLUS: zoom_center(viewer, ZOOM_STEP); break;
   case SDLK_MINUS:
   case SDLK_KP_MINUS: zoom_center(viewer, 1.0f / ZOOM_STEP); break;
+  case SDLK_BACKSPACE:
+  case SDLK_SLASH:
+  case SDLK_0:
+  case SDLK_KP_0:
+  case SDLK_PERIOD: reset_view(viewer); break;
   case SDLK_J:
   case SDLK_L:
   case SDLK_N: switch_image(viewer, 1); break;
