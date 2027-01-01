@@ -18,10 +18,7 @@ typedef struct PrefetcherCreateResult {
 
 typedef struct PrefetcherRequestResult {
   bool success;
-  union {
-    Prefetcher *prefetcher;
-    BigEyeError *error;
-  };
+  BigEyeError *error;
 } PrefetcherRequestResult;
 
 typedef struct PrefetcherTakeResult {

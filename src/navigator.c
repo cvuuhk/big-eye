@@ -10,10 +10,7 @@
 
 typedef struct AppendPathResult {
   bool success;
-  union {
-    Navigator *navigator;
-    BigEyeError *error;
-  };
+  BigEyeError *error;
 } AppendPathResult;
 
 static char *duplicate_string(const char *text) {
@@ -107,7 +104,6 @@ static AppendPathResult append_path(Navigator *navigator, const char *path) {
   }
   navigator->paths[navigator->count++] = copy;
   result.success = true;
-  result.navigator = navigator;
   return result;
 }
 

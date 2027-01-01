@@ -174,7 +174,6 @@ PrefetcherRequestResult prefetcher_request(Prefetcher *prefetcher, size_t slot_i
     slot->success = false;
     pthread_mutex_unlock(&slot->mutex);
     result.success = true;
-    result.prefetcher = prefetcher;
     return result;
   }
 
@@ -182,7 +181,6 @@ PrefetcherRequestResult prefetcher_request(Prefetcher *prefetcher, size_t slot_i
     pthread_mutex_unlock(&slot->mutex);
     free(copy);
     result.success = true;
-    result.prefetcher = prefetcher;
     return result;
   }
 
@@ -198,7 +196,6 @@ PrefetcherRequestResult prefetcher_request(Prefetcher *prefetcher, size_t slot_i
   pthread_mutex_unlock(&slot->mutex);
 
   result.success = true;
-  result.prefetcher = prefetcher;
   return result;
 }
 
