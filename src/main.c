@@ -25,27 +25,7 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-  int max_width = image.width;
-  int max_height = image.height;
-  SDL_Rect bounds;
-  if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &bounds)) {
-    max_width = bounds.w;
-    max_height = bounds.h;
-  }
-
-  float scale = 1.0f;
-  if (image.width > max_width || image.height > max_height) {
-    const float scale_x = (float)max_width / (float)image.width;
-    const float scale_y = (float)max_height / (float)image.height;
-    scale = scale_x < scale_y ? scale_x : scale_y;
-  }
-
-  int window_width = (int)((float)image.width * scale);
-  int window_height = (int)((float)image.height * scale);
-  if (window_width < 1) window_width = 1;
-  if (window_height < 1) window_height = 1;
-
-  SDL_Window *window = SDL_CreateWindow("big-eye", window_width, window_height, SDL_WINDOW_RESIZABLE);
+  SDL_Window *window = SDL_CreateWindow("big-eye", 1, 1, SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
   if (window == nullptr) {
     fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
     SDL_Quit();
@@ -84,16 +64,6 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-  if (!SDL_SetRenderLogicalPresentation(renderer, image.width, image.height, SDL_LOGICAL_PRESENTATION_LETTERBOX)) {
-    fprintf(stderr, "SDL_SetRenderLogicalPresentation failed: %s\n", SDL_GetError());
-    SDL_DestroyTexture(texture);
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
-    image_free(&image);
-    return 1;
-  }
-
   bool running = true;
   while (running) {
     SDL_Event event;
@@ -105,9 +75,30 @@ int main(int argc, char *argv[]) {
       }
     }
 
+    int output_width = 0;
+    int output_height = 0;
+    if (!SDL_GetRenderOutputSize(renderer, &output_width, &output_height) || output_width <= 0 || output_height <= 0) {
+      output_width = image.width;
+      output_height = image.height;
+    }
+
+    float scale = 1.0f;
+    if (image.width > output_width || image.height > output_height) {
+      const float scale_x = (float)output_width / (float)image.width;
+      const float scale_y = (float)output_height / (float)image.height;
+      scale = scale_x < scale_y ? scale_x : scale_y;
+    }
+
+    const SDL_FRect dest = {
+        .x = ((float)output_width - (float)image.width * scale) / 2.0f,
+        .y = ((float)output_height - (float)image.height * scale) / 2.0f,
+        .w = (float)image.width * scale,
+        .h = (float)image.height * scale,
+    };
+
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, SDL_ALPHA_OPAQUE);
     SDL_RenderClear(renderer);
-    SDL_RenderTexture(renderer, texture, nullptr, nullptr);
+    SDL_RenderTexture(renderer, texture, nullptr, &dest);
     SDL_RenderPresent(renderer);
   }
 
