@@ -4,7 +4,6 @@
 
 #include "image.h"
 
-#include <ctype.h>
 #include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,41 +21,106 @@ static char *duplicate_string(const char *text) {
   return copy;
 }
 
-static int natural_compare(const char *a, const char *b) {
-  while (*a != '\0' && *b != '\0') {
-    if (isdigit((unsigned char)*a) && isdigit((unsigned char)*b)) {
-      const char *a_start = a;
-      const char *b_start = b;
-      while (*a == '0') { a++; }
-      while (*b == '0') { b++; }
+static bool is_ascii_digit(unsigned char c) { return c >= '0' && c <= '9'; }
 
-      const char *a_digits = a;
-      const char *b_digits = b;
-      while (isdigit((unsigned char)*a)) { a++; }
-      while (isdigit((unsigned char)*b)) { b++; }
+static bool is_ascii_whitespace(unsigned char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'; }
 
-      const size_t a_length = (size_t)(a - a_digits);
-      const size_t b_length = (size_t)(b - b_digits);
-      if (a_length != b_length) { return a_length < b_length ? -1 : 1; }
+static unsigned char ascii_lower(unsigned char c) { return (c >= 'A' && c <= 'Z') ? (unsigned char)(c + ('a' - 'A')) : c; }
 
-      const int digit_cmp = memcmp(a_digits, b_digits, a_length);
-      if (digit_cmp != 0) { return digit_cmp < 0 ? -1 : 1; }
+static int compare_byte(unsigned char a, unsigned char b) { return a < b ? -1 : (a > b ? 1 : 0); }
 
-      const size_t a_total = (size_t)(a - a_start);
-      const size_t b_total = (size_t)(b - b_start);
-      if (a_total != b_total) { return a_total < b_total ? -1 : 1; }
-      continue;
+static int compare_left(const unsigned char *left, size_t left_len, const unsigned char *right, size_t right_len,
+                        size_t *left_index, size_t *right_index) {
+  for (;;) {
+    const bool left_digit = *left_index < left_len && is_ascii_digit(left[*left_index]);
+    const bool right_digit = *right_index < right_len && is_ascii_digit(right[*right_index]);
+
+    if (left_digit && right_digit) {
+      const int order = compare_byte(left[*left_index], right[*right_index]);
+      if (order != 0) { return order; }
+    } else if (left_digit) {
+      return 1;
+    } else if (right_digit) {
+      return -1;
+    } else {
+      return 0;
     }
 
-    const unsigned char a_char = (unsigned char)*a;
-    const unsigned char b_char = (unsigned char)*b;
-    if (a_char != b_char) { return a_char < b_char ? -1 : 1; }
-    a++;
-    b++;
+    (*left_index)++;
+    (*right_index)++;
   }
+}
 
-  if (*a == '\0' && *b == '\0') { return 0; }
-  return *a == '\0' ? -1 : 1;
+static int compare_right(const unsigned char *left, size_t left_len, const unsigned char *right, size_t right_len,
+                         size_t *left_index, size_t *right_index) {
+  int bias = 0;
+  for (;;) {
+    const bool left_digit = *left_index < left_len && is_ascii_digit(left[*left_index]);
+    const bool right_digit = *right_index < right_len && is_ascii_digit(right[*right_index]);
+
+    if (left_digit && right_digit) {
+      if (bias == 0) { bias = compare_byte(left[*left_index], right[*right_index]); }
+    } else if (left_digit) {
+      return 1;
+    } else if (right_digit) {
+      return -1;
+    } else {
+      return bias;
+    }
+
+    (*left_index)++;
+    (*right_index)++;
+  }
+}
+
+static int natsort(const char *left_text, const char *right_text, bool insensitive) {
+  const unsigned char *left = (const unsigned char *)left_text;
+  const unsigned char *right = (const unsigned char *)right_text;
+  const size_t left_len = strlen(left_text);
+  const size_t right_len = strlen(right_text);
+  size_t left_index = 0;
+  size_t right_index = 0;
+
+  for (;;) {
+    while (left_index < left_len && is_ascii_whitespace(left[left_index])) { left_index++; }
+    while (right_index < right_len && is_ascii_whitespace(right[right_index])) { right_index++; }
+
+    const bool left_present = left_index < left_len;
+    const bool right_present = right_index < right_len;
+    if (left_present && right_present) {
+      unsigned char left_char = left[left_index];
+      unsigned char right_char = right[right_index];
+
+      if (is_ascii_digit(left_char) && is_ascii_digit(right_char)) {
+        const int order = (left_char == '0' || right_char == '0')
+                              ? compare_left(left, left_len, right, right_len, &left_index, &right_index)
+                              : compare_right(left, left_len, right, right_len, &left_index, &right_index);
+        if (order != 0) { return order; }
+        continue;
+      }
+
+      if (insensitive) {
+        left_char = ascii_lower(left_char);
+        right_char = ascii_lower(right_char);
+      }
+      const int order = compare_byte(left_char, right_char);
+      if (order != 0) { return order; }
+      left_index++;
+      right_index++;
+    } else if (left_present) {
+      return 1;
+    } else if (right_present) {
+      return -1;
+    } else {
+      return 0;
+    }
+  }
+}
+
+static int natural_compare(const char *a, const char *b) {
+  const int order = natsort(a, b, true);
+  if (order != 0) { return order; }
+  return strcmp(a, b);
 }
 
 static int compare_paths(const void *lhs, const void *rhs) {
