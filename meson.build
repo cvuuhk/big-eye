@@ -13,10 +13,12 @@ project(
 )
 
 sdl3 = dependency('sdl3', version: '>=3.2.0')
+libpng = dependency('libpng')
 
 executable(
     'big-eye',
     'src/main.c',
-    dependencies: [sdl3],
+    'src/image.c',
+    dependencies: [sdl3, libpng],
     install: true,
 )
