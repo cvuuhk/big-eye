@@ -1,0 +1,6 @@
+option(
+    'yazi',
+    type: 'feature',
+    value: 'auto',
+    description: 'Enable yazi integration (notify yazi on exit)',
+)

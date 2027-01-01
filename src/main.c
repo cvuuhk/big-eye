@@ -1,6 +1,7 @@
 #include "image.h"
 #include "navigator.h"
 #include "prefetch.h"
+#include "yazi.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -130,6 +131,7 @@ int main(int argc, char *argv[]) {
     render_frame(&viewer);
   }
 
+  yazi_notify_exit(navigator_current(&viewer.navigator));
   destroy_viewer(&viewer);
   return 0;
 }

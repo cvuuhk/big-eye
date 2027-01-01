@@ -51,6 +51,9 @@ if libm.found()
     dependencies += libm
 endif
 c_args = []
+if get_option('yazi').allowed()
+    c_args += ['-DHAVE_YAZI']
+endif
 if libheif.found()
     dependencies += libheif
     c_args += ['-DHAVE_LIBHEIF']
@@ -66,6 +69,7 @@ sources = [
     'src/image.c',
     'src/navigator.c',
     'src/prefetch.c',
+    'src/yazi.c',
     'src/decode/decode_png.c',
     'src/decode/decode_jpeg.c',
     'src/decode/decode_jxl.c',
