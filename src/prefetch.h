@@ -6,6 +6,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+static constexpr size_t PREFETCH_PREV_COUNT = 1;
+static constexpr size_t PREFETCH_NEXT_COUNT = 5;
+static constexpr size_t PREFETCH_SLOT_COUNT = PREFETCH_PREV_COUNT + PREFETCH_NEXT_COUNT;
+
 typedef struct Prefetcher Prefetcher;
 
 typedef struct PrefetcherCreateResult {

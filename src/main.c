@@ -41,6 +41,7 @@ typedef struct Viewer {
   bool dragging;
   float drag_x;
   float drag_y;
+  const char *prefetch_paths[PREFETCH_SLOT_COUNT];
   bool sdl_initialized;
   bool running;
 } Viewer;
@@ -630,20 +631,50 @@ static void request_prefetch(Prefetcher *prefetcher, size_t slot, const char *pa
 }
 
 static void update_prefetch(Viewer *viewer) {
-  if (viewer->navigator.count <= 1) {
-    request_prefetch(viewer->prefetcher, 0, nullptr);
-    request_prefetch(viewer->prefetcher, 1, nullptr);
-    return;
+  static const int offsets[PREFETCH_SLOT_COUNT] = {-1, 1, 2, 3, 4, 5};
+  const char *desired[PREFETCH_SLOT_COUNT] = {};
+  size_t desired_count = 0;
+  const char *current = navigator_current(&viewer->navigator);
+
+  for (size_t i = 0; i < PREFETCH_SLOT_COUNT; ++i) {
+    if (viewer->navigator.count <= 1) { break; }
+    const char *path = navigator_peek(&viewer->navigator, offsets[i]);
+    if (path == nullptr || (current != nullptr && strcmp(path, current) == 0)) { continue; }
+    bool duplicate = false;
+    for (size_t j = 0; j < desired_count; ++j) {
+      if (strcmp(path, desired[j]) == 0) {
+        duplicate = true;
+        break;
+      }
+    }
+    if (!duplicate) { desired[desired_count++] = path; }
   }
 
-  const char *prev_path = navigator_peek(&viewer->navigator, -1);
-  const char *next_path = navigator_peek(&viewer->navigator, 1);
-  if (prev_path != nullptr && next_path != nullptr && strcmp(prev_path, next_path) == 0) {
-    request_prefetch(viewer->prefetcher, 0, prev_path);
-    request_prefetch(viewer->prefetcher, 1, nullptr);
-  } else {
-    request_prefetch(viewer->prefetcher, 0, prev_path);
-    request_prefetch(viewer->prefetcher, 1, next_path);
+  bool desired_used[PREFETCH_SLOT_COUNT] = {};
+  bool slot_kept[PREFETCH_SLOT_COUNT] = {};
+  for (size_t slot = 0; slot < PREFETCH_SLOT_COUNT; ++slot) {
+    if (viewer->prefetch_paths[slot] == nullptr) { continue; }
+    for (size_t i = 0; i < desired_count; ++i) {
+      if (!desired_used[i] && strcmp(viewer->prefetch_paths[slot], desired[i]) == 0) {
+        desired_used[i] = true;
+        slot_kept[slot] = true;
+        break;
+      }
+    }
+  }
+
+  size_t next_desired = 0;
+  for (size_t slot = 0; slot < PREFETCH_SLOT_COUNT; ++slot) {
+    if (slot_kept[slot]) { continue; }
+    while (next_desired < desired_count && desired_used[next_desired]) { next_desired++; }
+    const char *path = nullptr;
+    if (next_desired < desired_count) {
+      path = desired[next_desired];
+      desired_used[next_desired] = true;
+      next_desired++;
+    }
+    if (path != nullptr || viewer->prefetch_paths[slot] != nullptr) { request_prefetch(viewer->prefetcher, slot, path); }
+    viewer->prefetch_paths[slot] = path;
   }
 }
 

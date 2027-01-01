@@ -22,7 +22,7 @@ typedef struct PrefetchSlot {
 } PrefetchSlot;
 
 typedef struct Prefetcher {
-  PrefetchSlot slots[2];
+  PrefetchSlot slots[PREFETCH_SLOT_COUNT];
 } Prefetcher;
 
 static char *duplicate_string(const char *text) {
@@ -90,7 +90,7 @@ PrefetcherCreateResult prefetcher_create(void) {
   }
   *prefetcher = (Prefetcher){};
 
-  for (size_t i = 0; i < 2; ++i) {
+  for (size_t i = 0; i < PREFETCH_SLOT_COUNT; ++i) {
     PrefetchSlot *slot = &prefetcher->slots[i];
     if (pthread_mutex_init(&slot->mutex, nullptr) != 0) {
       prefetcher_destroy(prefetcher);
@@ -106,7 +106,7 @@ PrefetcherCreateResult prefetcher_create(void) {
     slot->cond_ready = true;
   }
 
-  for (size_t i = 0; i < 2; ++i) {
+  for (size_t i = 0; i < PREFETCH_SLOT_COUNT; ++i) {
     PrefetchSlot *slot = &prefetcher->slots[i];
     if (pthread_create(&slot->thread, nullptr, worker_main, slot) != 0) {
       prefetcher_destroy(prefetcher);
@@ -124,7 +124,7 @@ PrefetcherCreateResult prefetcher_create(void) {
 void prefetcher_destroy(Prefetcher *prefetcher) {
   if (prefetcher == nullptr) { return; }
 
-  for (size_t i = 0; i < 2; ++i) {
+  for (size_t i = 0; i < PREFETCH_SLOT_COUNT; ++i) {
     PrefetchSlot *slot = &prefetcher->slots[i];
     if (!slot->mutex_ready) { continue; }
     pthread_mutex_lock(&slot->mutex);
@@ -133,7 +133,7 @@ void prefetcher_destroy(Prefetcher *prefetcher) {
     pthread_mutex_unlock(&slot->mutex);
   }
 
-  for (size_t i = 0; i < 2; ++i) {
+  for (size_t i = 0; i < PREFETCH_SLOT_COUNT; ++i) {
     PrefetchSlot *slot = &prefetcher->slots[i];
     if (slot->started) { pthread_join(slot->thread, nullptr); }
     free(slot->target_path);
@@ -147,7 +147,7 @@ void prefetcher_destroy(Prefetcher *prefetcher) {
 
 PrefetcherRequestResult prefetcher_request(Prefetcher *prefetcher, size_t slot_index, const char *path) {
   PrefetcherRequestResult result = {};
-  if (prefetcher == nullptr || slot_index >= 2) {
+  if (prefetcher == nullptr || slot_index >= PREFETCH_SLOT_COUNT) {
     result.error = bigeye_error_create("invalid prefetch slot");
     return result;
   }
@@ -206,7 +206,7 @@ PrefetcherTakeResult prefetcher_take(Prefetcher *prefetcher, const char *path) {
     return result;
   }
 
-  for (size_t i = 0; i < 2; ++i) {
+  for (size_t i = 0; i < PREFETCH_SLOT_COUNT; ++i) {
     PrefetchSlot *slot = &prefetcher->slots[i];
     pthread_mutex_lock(&slot->mutex);
     if (slot->target_path == nullptr || strcmp(slot->target_path, path) != 0) {
