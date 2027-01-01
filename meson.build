@@ -14,12 +14,14 @@ project(
 
 sdl3 = dependency('sdl3', version: '>=3.2.0')
 libpng = dependency('libpng')
+threads = dependency('threads')
 
 executable(
     'big-eye',
     'src/main.c',
     'src/image.c',
     'src/navigator.c',
-    dependencies: [sdl3, libpng],
+    'src/prefetch.c',
+    dependencies: [sdl3, libpng, threads],
     install: true,
 )

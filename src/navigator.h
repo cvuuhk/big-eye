@@ -13,5 +13,6 @@ typedef struct Navigator {
 bool navigator_init(Navigator *navigator, const char *path, char *error, size_t error_size);
 void navigator_free(Navigator *navigator);
 const char *navigator_current(const Navigator *navigator);
+const char *navigator_peek(const Navigator *navigator, int offset);
 const char *navigator_next(Navigator *navigator);
 const char *navigator_prev(Navigator *navigator);

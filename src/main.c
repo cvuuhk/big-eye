@@ -1,22 +1,49 @@
 #include "image.h"
 #include "navigator.h"
+#include "prefetch.h"
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
+#include <string.h>
 
 static void print_usage(const char *program) { fprintf(stderr, "usage: %s <image.png>\n", program); }
 
-static bool switch_image(Navigator *navigator, int direction, SDL_Renderer *renderer, SDL_Window *window, SDL_Texture **texture,
-                         int *image_width, int *image_height) {
+static void update_prefetch(Prefetcher *prefetcher, const Navigator *navigator) {
+  if (navigator->count <= 1) {
+    prefetcher_request(prefetcher, 0, nullptr);
+    prefetcher_request(prefetcher, 1, nullptr);
+    return;
+  }
+
+  const char *prev_path = navigator_peek(navigator, -1);
+  const char *next_path = navigator_peek(navigator, 1);
+  if (prev_path != nullptr && next_path != nullptr && strcmp(prev_path, next_path) == 0) {
+    prefetcher_request(prefetcher, 0, prev_path);
+    prefetcher_request(prefetcher, 1, nullptr);
+  } else {
+    prefetcher_request(prefetcher, 0, prev_path);
+    prefetcher_request(prefetcher, 1, next_path);
+  }
+}
+
+static bool switch_image(Navigator *navigator, Prefetcher *prefetcher, int direction, SDL_Renderer *renderer, SDL_Window *window,
+                         SDL_Texture **texture, int *image_width, int *image_height) {
   if (navigator->count <= 1) { return false; }
 
   for (size_t attempt = 0; attempt < navigator->count; ++attempt) {
     const char *path = direction > 0 ? navigator_next(navigator) : navigator_prev(navigator);
-    char error[256];
     Image image = {};
-    if (!image_load(path, &image, error, sizeof(error))) {
-      fprintf(stderr, "failed to load %s: %s\n", path, error);
+    const PrefetchResult prefetch_result = prefetcher_take(prefetcher, path, &image);
+    if (prefetch_result == PREFETCH_FAILED) {
+      fprintf(stderr, "failed to load %s\n", path);
       continue;
+    }
+    if (prefetch_result == PREFETCH_NOT_FOUND) {
+      char error[256];
+      if (!image_load(path, &image, error, sizeof(error))) {
+        fprintf(stderr, "failed to load %s: %s\n", path, error);
+        continue;
+      }
     }
 
     SDL_Texture *new_texture =
@@ -120,6 +147,18 @@ int main(int argc, char *argv[]) {
   }
   image_free(&image);
 
+  Prefetcher *prefetcher = nullptr;
+  if (!prefetcher_create(&prefetcher)) {
+    fprintf(stderr, "prefetcher_create failed\n");
+    SDL_DestroyTexture(texture);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    navigator_free(&navigator);
+    return 1;
+  }
+  update_prefetch(prefetcher, &navigator);
+
   bool running = true;
   while (running) {
     SDL_Event event;
@@ -131,10 +170,18 @@ int main(int argc, char *argv[]) {
         case SDLK_Q: running = false; break;
         case SDLK_J:
         case SDLK_L:
-        case SDLK_N: switch_image(&navigator, 1, renderer, window, &texture, &image_width, &image_height); break;
+        case SDLK_N:
+          if (switch_image(&navigator, prefetcher, 1, renderer, window, &texture, &image_width, &image_height)) {
+            update_prefetch(prefetcher, &navigator);
+          }
+          break;
         case SDLK_K:
         case SDLK_H:
-        case SDLK_P: switch_image(&navigator, -1, renderer, window, &texture, &image_width, &image_height); break;
+        case SDLK_P:
+          if (switch_image(&navigator, prefetcher, -1, renderer, window, &texture, &image_width, &image_height)) {
+            update_prefetch(prefetcher, &navigator);
+          }
+          break;
         default: break;
         }
       }
@@ -167,6 +214,7 @@ int main(int argc, char *argv[]) {
     SDL_RenderPresent(renderer);
   }
 
+  prefetcher_destroy(prefetcher);
   SDL_DestroyTexture(texture);
   SDL_DestroyRenderer(renderer);
   SDL_DestroyWindow(window);
