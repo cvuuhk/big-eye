@@ -39,9 +39,10 @@ static bool switch_image(Navigator *navigator, Prefetcher *prefetcher, int direc
       continue;
     }
     if (prefetch_result == PREFETCH_NOT_FOUND) {
-      char error[256];
-      if (!image_load(path, &image, error, sizeof(error))) {
-        fprintf(stderr, "failed to load %s: %s\n", path, error);
+      BigEyeError *error = image_load(path, &image);
+      if (error != nullptr) {
+        fprintf(stderr, "failed to load %s: %s\n", path, error->message);
+        bigeye_error_free(error);
         continue;
       }
     }
@@ -80,17 +81,20 @@ int main(int argc, char *argv[]) {
   }
 
   const char *path = argv[1];
-  char error[256];
   Navigator navigator = {};
-  if (!navigator_init(&navigator, path, error, sizeof(error))) {
-    fprintf(stderr, "failed to scan %s: %s\n", path, error);
+  BigEyeError *error = navigator_init(&navigator, path);
+  if (error != nullptr) {
+    fprintf(stderr, "failed to scan %s: %s\n", path, error->message);
+    bigeye_error_free(error);
     return 1;
   }
 
   const char *current_path = navigator_current(&navigator);
   Image image = {};
-  if (!image_load(current_path, &image, error, sizeof(error))) {
-    fprintf(stderr, "failed to load %s: %s\n", current_path, error);
+  error = image_load(current_path, &image);
+  if (error != nullptr) {
+    fprintf(stderr, "failed to load %s: %s\n", current_path, error->message);
+    bigeye_error_free(error);
     navigator_free(&navigator);
     return 1;
   }

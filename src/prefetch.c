@@ -51,8 +51,9 @@ static void *worker_main(void *arg) {
     Image image = {};
     bool success = false;
     if (path != nullptr) {
-      char error[256];
-      success = image_load(path, &image, error, sizeof(error));
+      BigEyeError *error = image_load(path, &image);
+      success = error == nullptr;
+      bigeye_error_free(error);
     }
 
     pthread_mutex_lock(&slot->mutex);

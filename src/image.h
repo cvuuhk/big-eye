@@ -1,7 +1,8 @@
 #pragma once
 
+#include "bigeye_error.h"
+
 #include <stdbool.h>
-#include <stddef.h>
 #include <stdint.h>
 
 typedef struct Image {
@@ -10,5 +11,5 @@ typedef struct Image {
   uint8_t *pixels; // RGBA32, 4 bytes per pixel
 } Image;
 
-bool image_load(const char *path, Image *image, char *error, size_t error_size);
+BigEyeError *image_load(const char *path, Image *image);
 void image_free(Image *image);

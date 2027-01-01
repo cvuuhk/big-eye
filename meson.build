@@ -19,6 +19,7 @@ threads = dependency('threads')
 executable(
     'big-eye',
     'src/main.c',
+    'src/bigeye_error.c',
     'src/image.c',
     'src/navigator.c',
     'src/prefetch.c',

@@ -4,14 +4,9 @@
 
 #include <ctype.h>
 #include <dirent.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-
-static void set_error(char *error, size_t error_size, const char *message) {
-  if (error != nullptr && error_size > 0) { snprintf(error, error_size, "%s", message); }
-}
 
 static char *duplicate_string(const char *text) {
   const size_t length = strlen(text) + 1;
@@ -83,42 +78,32 @@ static char *directory_prefix(const char *path) {
   return prefix;
 }
 
-static bool append_path(Navigator *navigator, const char *path, char *error, size_t error_size) {
+static BigEyeError *append_path(Navigator *navigator, const char *path) {
   if (navigator->count == navigator->capacity) {
     const size_t new_capacity = navigator->capacity == 0 ? 16 : navigator->capacity * 2;
     char **new_paths = realloc(navigator->paths, new_capacity * sizeof(char *));
-    if (new_paths == nullptr) {
-      set_error(error, error_size, "out of memory");
-      return false;
-    }
+    if (new_paths == nullptr) { return bigeye_error_create("out of memory"); }
     navigator->paths = new_paths;
     navigator->capacity = new_capacity;
   }
 
   char *copy = duplicate_string(path);
-  if (copy == nullptr) {
-    set_error(error, error_size, "out of memory");
-    return false;
-  }
+  if (copy == nullptr) { return bigeye_error_create("out of memory"); }
   navigator->paths[navigator->count++] = copy;
-  return true;
+  return nullptr;
 }
 
-bool navigator_init(Navigator *navigator, const char *path, char *error, size_t error_size) {
+BigEyeError *navigator_init(Navigator *navigator, const char *path) {
   *navigator = (Navigator){};
 
   char *prefix = directory_prefix(path);
-  if (prefix == nullptr) {
-    set_error(error, error_size, "out of memory");
-    return false;
-  }
+  if (prefix == nullptr) { return bigeye_error_create("out of memory"); }
 
   const char *directory = prefix[0] == '\0' ? "." : prefix;
   DIR *dir = opendir(directory);
   if (dir == nullptr) {
-    set_error(error, error_size, "failed to open directory");
     free(prefix);
-    return false;
+    return bigeye_error_create("failed to open directory");
   }
 
   struct dirent *entry;
@@ -129,11 +114,10 @@ bool navigator_init(Navigator *navigator, const char *path, char *error, size_t 
     const size_t name_length = strlen(entry->d_name);
     char *full_path = malloc(prefix_length + name_length + 1);
     if (full_path == nullptr) {
-      set_error(error, error_size, "out of memory");
       closedir(dir);
       free(prefix);
       navigator_free(navigator);
-      return false;
+      return bigeye_error_create("out of memory");
     }
     memcpy(full_path, prefix, prefix_length);
     memcpy(full_path + prefix_length, entry->d_name, name_length + 1);
@@ -144,12 +128,13 @@ bool navigator_init(Navigator *navigator, const char *path, char *error, size_t 
       continue;
     }
 
-    if (!append_path(navigator, full_path, error, error_size)) {
+    BigEyeError *error = append_path(navigator, full_path);
+    if (error != nullptr) {
       free(full_path);
       closedir(dir);
       free(prefix);
       navigator_free(navigator);
-      return false;
+      return error;
     }
     free(full_path);
   }
@@ -160,25 +145,25 @@ bool navigator_init(Navigator *navigator, const char *path, char *error, size_t 
   for (size_t i = 0; i < navigator->count; ++i) {
     if (strcmp(navigator->paths[i], path) == 0) {
       navigator->index = i;
-      return true;
+      return nullptr;
     }
   }
 
-  if (!append_path(navigator, path, error, error_size)) {
+  BigEyeError *error = append_path(navigator, path);
+  if (error != nullptr) {
     navigator_free(navigator);
-    return false;
+    return error;
   }
   qsort(navigator->paths, navigator->count, sizeof(char *), compare_paths);
   for (size_t i = 0; i < navigator->count; ++i) {
     if (strcmp(navigator->paths[i], path) == 0) {
       navigator->index = i;
-      return true;
+      return nullptr;
     }
   }
 
   navigator_free(navigator);
-  set_error(error, error_size, "failed to locate image in directory");
-  return false;
+  return bigeye_error_create("failed to locate image in directory");
 }
 
 void navigator_free(Navigator *navigator) {

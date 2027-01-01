@@ -1,5 +1,7 @@
 #pragma once
 
+#include "bigeye_error.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -10,7 +12,7 @@ typedef struct Navigator {
   size_t index;
 } Navigator;
 
-bool navigator_init(Navigator *navigator, const char *path, char *error, size_t error_size);
+BigEyeError *navigator_init(Navigator *navigator, const char *path);
 void navigator_free(Navigator *navigator);
 const char *navigator_current(const Navigator *navigator);
 const char *navigator_peek(const Navigator *navigator, int offset);
