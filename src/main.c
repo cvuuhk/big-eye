@@ -6,6 +6,11 @@
 #include <stdio.h>
 #include <string.h>
 
+typedef enum ViewMode {
+  VIEW_MODE_ACTUAL,
+  VIEW_MODE_FIT,
+} ViewMode;
+
 typedef struct Viewer {
   Navigator navigator;
   Prefetcher *prefetcher;
@@ -14,6 +19,9 @@ typedef struct Viewer {
   SDL_Texture *texture;
   int image_width;
   int image_height;
+  ViewMode view_mode;
+  float view_center_x;
+  float view_center_y;
   bool sdl_initialized;
   bool running;
 } Viewer;
@@ -24,6 +32,10 @@ static bool init_sdl(Viewer *viewer, const char *title);
 static bool load_image(const char *path, Image *image);
 static bool take_prefetched_image(Prefetcher *prefetcher, const char *path, Image *image);
 static bool create_texture_from_image(SDL_Renderer *renderer, const Image *image, SDL_Texture **texture);
+static void reset_view(Viewer *viewer);
+static void toggle_view_mode_at(Viewer *viewer, float anchor_x, float anchor_y);
+static void toggle_view_mode_center(Viewer *viewer);
+static void toggle_view_mode_window_point(Viewer *viewer, float window_x, float window_y);
 static void handle_key(Viewer *viewer, SDL_Keycode key);
 static void switch_image(Viewer *viewer, int direction);
 static void update_prefetch(Viewer *viewer);
@@ -52,6 +64,9 @@ int main(int argc, char *argv[]) {
         viewer.running = false;
       } else if (event.type == SDL_EVENT_KEY_DOWN) {
         handle_key(&viewer, event.key.key);
+      } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT &&
+                 event.button.clicks == 2) {
+        toggle_view_mode_window_point(&viewer, event.button.x, event.button.y);
       }
     }
     render_frame(&viewer);
@@ -87,6 +102,7 @@ static bool init_viewer(Viewer *viewer, const char *path) {
     return false;
   }
   image_free(&image);
+  reset_view(viewer);
 
   PrefetcherCreateResult prefetcher_result = prefetcher_create();
   if (!prefetcher_result.success) {
@@ -157,9 +173,76 @@ static bool create_texture_from_image(SDL_Renderer *renderer, const Image *image
   return true;
 }
 
+static void reset_view(Viewer *viewer) {
+  viewer->view_center_x = (float)viewer->image_width / 2.0f;
+  viewer->view_center_y = (float)viewer->image_height / 2.0f;
+
+  int output_width = 0;
+  int output_height = 0;
+  if (!SDL_GetRenderOutputSize(viewer->renderer, &output_width, &output_height) || output_width <= 0 || output_height <= 0 ||
+      (viewer->image_width <= output_width && viewer->image_height <= output_height)) {
+    viewer->view_mode = VIEW_MODE_ACTUAL;
+  } else {
+    viewer->view_mode = VIEW_MODE_FIT;
+  }
+}
+
+static float fit_scale(const Viewer *viewer, int output_width, int output_height) {
+  const float scale_x = (float)output_width / (float)viewer->image_width;
+  const float scale_y = (float)output_height / (float)viewer->image_height;
+  return scale_x < scale_y ? scale_x : scale_y;
+}
+
+static void toggle_view_mode_at(Viewer *viewer, float anchor_x, float anchor_y) {
+  int output_width = 0;
+  int output_height = 0;
+  if (!SDL_GetRenderOutputSize(viewer->renderer, &output_width, &output_height) || output_width <= 0 || output_height <= 0) {
+    return;
+  }
+
+  if (viewer->view_mode == VIEW_MODE_ACTUAL) {
+    viewer->view_mode = VIEW_MODE_FIT;
+    viewer->view_center_x = (float)viewer->image_width / 2.0f;
+    viewer->view_center_y = (float)viewer->image_height / 2.0f;
+    return;
+  }
+
+  const float scale = fit_scale(viewer, output_width, output_height);
+  const float offset_x = ((float)output_width - (float)viewer->image_width * scale) / 2.0f;
+  const float offset_y = ((float)output_height - (float)viewer->image_height * scale) / 2.0f;
+  const float image_x = (anchor_x - offset_x) / scale;
+  const float image_y = (anchor_y - offset_y) / scale;
+
+  const float actual_offset_x = anchor_x - image_x;
+  const float actual_offset_y = anchor_y - image_y;
+  viewer->view_center_x = (float)output_width / 2.0f - actual_offset_x;
+  viewer->view_center_y = (float)output_height / 2.0f - actual_offset_y;
+  viewer->view_mode = VIEW_MODE_ACTUAL;
+}
+
+static void toggle_view_mode_center(Viewer *viewer) {
+  int output_width = 0;
+  int output_height = 0;
+  if (!SDL_GetRenderOutputSize(viewer->renderer, &output_width, &output_height) || output_width <= 0 || output_height <= 0) {
+    return;
+  }
+  toggle_view_mode_at(viewer, (float)output_width / 2.0f, (float)output_height / 2.0f);
+}
+
+static void toggle_view_mode_window_point(Viewer *viewer, float window_x, float window_y) {
+  float anchor_x = 0.0f;
+  float anchor_y = 0.0f;
+  if (!SDL_RenderCoordinatesFromWindow(viewer->renderer, window_x, window_y, &anchor_x, &anchor_y)) {
+    toggle_view_mode_center(viewer);
+    return;
+  }
+  toggle_view_mode_at(viewer, anchor_x, anchor_y);
+}
+
 static void handle_key(Viewer *viewer, SDL_Keycode key) {
   switch (key) {
   case SDLK_Q: viewer->running = false; break;
+  case SDLK_SPACE: toggle_view_mode_center(viewer); break;
   case SDLK_J:
   case SDLK_L:
   case SDLK_N: switch_image(viewer, 1); break;
@@ -190,6 +273,7 @@ static void switch_image(Viewer *viewer, int direction) {
     viewer->image_height = image.height;
     image_free(&image);
     SDL_SetWindowTitle(viewer->window, path);
+    reset_view(viewer);
     update_prefetch(viewer);
     return;
   }
@@ -227,15 +311,20 @@ static void render_frame(Viewer *viewer) {
   }
 
   float scale = 1.0f;
-  if (viewer->image_width > output_width || viewer->image_height > output_height) {
-    const float scale_x = (float)output_width / (float)viewer->image_width;
-    const float scale_y = (float)output_height / (float)viewer->image_height;
-    scale = scale_x < scale_y ? scale_x : scale_y;
+  float offset_x = 0.0f;
+  float offset_y = 0.0f;
+  if (viewer->view_mode == VIEW_MODE_FIT) {
+    scale = fit_scale(viewer, output_width, output_height);
+    offset_x = ((float)output_width - (float)viewer->image_width * scale) / 2.0f;
+    offset_y = ((float)output_height - (float)viewer->image_height * scale) / 2.0f;
+  } else {
+    offset_x = (float)output_width / 2.0f - viewer->view_center_x;
+    offset_y = (float)output_height / 2.0f - viewer->view_center_y;
   }
 
   const SDL_FRect dest = {
-      .x = ((float)output_width - (float)viewer->image_width * scale) / 2.0f,
-      .y = ((float)output_height - (float)viewer->image_height * scale) / 2.0f,
+      .x = offset_x,
+      .y = offset_y,
       .w = (float)viewer->image_width * scale,
       .h = (float)viewer->image_height * scale,
   };
