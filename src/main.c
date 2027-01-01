@@ -42,6 +42,7 @@ static bool load_image(const char *path, Image *image);
 static bool take_prefetched_image(Prefetcher *prefetcher, const char *path, Image *image);
 static bool create_texture_from_image(SDL_Renderer *renderer, const Image *image, SDL_Texture **texture);
 static void reset_view(Viewer *viewer);
+static void clamp_view(Viewer *viewer);
 static void toggle_view_mode_at(Viewer *viewer, float anchor_x, float anchor_y);
 static void toggle_view_mode_center(Viewer *viewer);
 static void toggle_view_mode_window_point(Viewer *viewer, float window_x, float window_y);
@@ -217,6 +218,37 @@ static void reset_view(Viewer *viewer) {
   }
 }
 
+static void clamp_view(Viewer *viewer) {
+  if (viewer->view_mode != VIEW_MODE_ACTUAL) { return; }
+
+  int output_width = 0;
+  int output_height = 0;
+  if (!SDL_GetRenderOutputSize(viewer->renderer, &output_width, &output_height) || output_width <= 0 || output_height <= 0) {
+    return;
+  }
+  const float scale = viewer->zoom_scale;
+
+  if ((float)viewer->image_width * scale > (float)output_width) {
+    const float half_view = (float)output_width / 2.0f / scale;
+    const float min_x = half_view;
+    const float max_x = (float)viewer->image_width - half_view;
+    if (viewer->view_center_x < min_x) { viewer->view_center_x = min_x; }
+    if (viewer->view_center_x > max_x) { viewer->view_center_x = max_x; }
+  } else {
+    viewer->view_center_x = (float)viewer->image_width / 2.0f;
+  }
+
+  if ((float)viewer->image_height * scale > (float)output_height) {
+    const float half_view = (float)output_height / 2.0f / scale;
+    const float min_y = half_view;
+    const float max_y = (float)viewer->image_height - half_view;
+    if (viewer->view_center_y < min_y) { viewer->view_center_y = min_y; }
+    if (viewer->view_center_y > max_y) { viewer->view_center_y = max_y; }
+  } else {
+    viewer->view_center_y = (float)viewer->image_height / 2.0f;
+  }
+}
+
 static float fit_scale(const Viewer *viewer, int output_width, int output_height) {
   const float scale_x = (float)output_width / (float)viewer->image_width;
   const float scale_y = (float)output_height / (float)viewer->image_height;
@@ -252,6 +284,7 @@ static void toggle_view_mode_at(Viewer *viewer, float anchor_x, float anchor_y) 
   viewer->zoom_scale = 1.0f;
   viewer->view_mode = VIEW_MODE_ACTUAL;
   viewer->dragging = false;
+  clamp_view(viewer);
 }
 
 static void toggle_view_mode_center(Viewer *viewer) {
@@ -307,6 +340,7 @@ static void zoom_at(Viewer *viewer, float anchor_x, float anchor_y, float factor
   viewer->zoom_scale = new_scale;
   viewer->view_mode = VIEW_MODE_ACTUAL;
   viewer->dragging = false;
+  clamp_view(viewer);
 }
 
 static void zoom_center(Viewer *viewer, float factor) {
@@ -363,6 +397,7 @@ static void update_drag(Viewer *viewer, float window_x, float window_y) {
   const float scale = viewer->zoom_scale;
   viewer->view_center_x -= delta_x / scale;
   viewer->view_center_y -= delta_y / scale;
+  clamp_view(viewer);
 }
 
 static void handle_key(Viewer *viewer, SDL_Keycode key) {
