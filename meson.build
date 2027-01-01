@@ -2,7 +2,7 @@ project(
     'big-eye',
     'c',
     version: '0.1.0',
-    license: 'MIT',
+    license: 'GPL-3.0-or-later',
     meson_version: '>=1.3.0',
     default_options: [
         'c_std=c23',
@@ -91,6 +91,11 @@ executable(
     include_directories: include_directories('src'),
     dependencies: dependencies,
     install: true,
+)
+
+install_data(
+    'LICENSE',
+    install_dir: get_option('datadir') / 'licenses' / 'big-eye',
 )
 
 if get_option('desktop')

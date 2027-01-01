@@ -56,3 +56,7 @@ meson install -C build
 | `h` / `l` | 逆时针 / 顺时针旋转 90° |
 | `-` / `\` | 垂直 / 水平翻转 |
 | `Backspace` / `/` / `0` / 小键盘 `0` / `.` | 重置缩放和位置 |
+
+## 许可证
+
+本项目采用 GPL-3.0-or-later 开源许可，详见 [LICENSE](LICENSE)。
