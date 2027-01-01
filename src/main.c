@@ -120,6 +120,11 @@ int main(int argc, char *argv[]) {
       } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE) {
         const Anchor anchor = window_anchor(&viewer, event.button.x, event.button.y);
         set_actual_size(&viewer, &anchor);
+      } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_RIGHT) {
+        int window_width = 0;
+        int window_height = 0;
+        SDL_GetWindowSize(viewer.window, &window_width, &window_height);
+        switch_image(&viewer, event.button.x >= (float)window_width / 2.0f ? 1 : -1);
       } else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT) {
         viewer.dragging = false;
       } else if (event.type == SDL_EVENT_MOUSE_MOTION) {
