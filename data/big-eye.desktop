@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Big Eye
+GenericName=Image Viewer
+Comment=Fast Wayland image viewer
+Exec=big-eye %f
+Icon=big-eye
+Terminal=false
+Categories=Graphics;2DGraphics;Viewer;
+StartupNotify=false
+MimeType=image/png;image/x-png;image/jpeg;image/jpg;image/pjpeg;image/jp2;image/x-jp2-codestream;image/tiff;image/bmp;image/x-bmp;image/x-tga;image/x-targa;image/svg+xml;

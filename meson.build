@@ -92,3 +92,21 @@ executable(
     dependencies: dependencies,
     install: true,
 )
+
+if get_option('desktop')
+    install_data(
+        'data/big-eye.desktop',
+        install_dir: get_option('datadir') / 'applications',
+    )
+    install_data(
+        'data/big-eye.svg',
+        install_dir: get_option('datadir') / 'icons/hicolor/scalable/apps',
+    )
+    foreach size : ['64', '128', '256']
+        install_data(
+            'data/icon-@0@.png'.format(size),
+            install_dir: get_option('datadir') / 'icons/hicolor' / '@0@x@0@'.format(size) / 'apps',
+            rename: 'big-eye.png',
+        )
+    endforeach
+endif

@@ -4,3 +4,9 @@ option(
     value: 'auto',
     description: 'Enable yazi integration (notify yazi on exit)',
 )
+option(
+    'desktop',
+    type: 'boolean',
+    value: true,
+    description: 'Install desktop entry and icons',
+)
