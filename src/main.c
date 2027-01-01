@@ -16,8 +16,8 @@
 static constexpr float DRAG_SENSITIVITY = 2.5f;
 
 typedef enum ViewMode {
+  VIEW_MODE_AUTO,
   VIEW_MODE_ACTUAL,
-  VIEW_MODE_FIT,
   VIEW_MODE_FIT_WIDTH,
 } ViewMode;
 
@@ -63,6 +63,7 @@ static void reset_view(Viewer *viewer);
 static void clamp_view(Viewer *viewer);
 static float fit_scale(const Viewer *viewer, int output_width, int output_height);
 static float fit_width_scale(const Viewer *viewer, int output_width);
+static float auto_scale(const Viewer *viewer, int output_width, int output_height);
 static float view_scale(const Viewer *viewer, int output_width, int output_height);
 static void view_scale_and_offset(const Viewer *viewer, int output_width, int output_height, float *scale, float *offset_x,
                                   float *offset_y);
@@ -292,20 +293,12 @@ static void reset_view(Viewer *viewer) {
   viewer->view_center_x = (float)viewer->image_width / 2.0f;
   viewer->view_center_y = (float)viewer->image_height / 2.0f;
   viewer->zoom_scale = 1.0f;
+  viewer->view_mode = VIEW_MODE_AUTO;
   viewer->dragging = false;
-
-  int output_width = 0;
-  int output_height = 0;
-  if (!SDL_GetRenderOutputSize(viewer->renderer, &output_width, &output_height) || output_width <= 0 || output_height <= 0 ||
-      (viewer->image_width <= output_width && viewer->image_height <= output_height)) {
-    viewer->view_mode = VIEW_MODE_ACTUAL;
-  } else {
-    viewer->view_mode = VIEW_MODE_FIT;
-  }
 }
 
 static void clamp_view(Viewer *viewer) {
-  if (viewer->view_mode == VIEW_MODE_FIT) { return; }
+  if (viewer->view_mode == VIEW_MODE_AUTO) { return; }
 
   int output_width = 0;
   int output_height = 0;
@@ -343,9 +336,14 @@ static float fit_scale(const Viewer *viewer, int output_width, int output_height
 
 static float fit_width_scale(const Viewer *viewer, int output_width) { return (float)output_width / (float)viewer->image_width; }
 
+static float auto_scale(const Viewer *viewer, int output_width, int output_height) {
+  if (viewer->image_width <= output_width && viewer->image_height <= output_height) { return 1.0f; }
+  return fit_scale(viewer, output_width, output_height);
+}
+
 static float view_scale(const Viewer *viewer, int output_width, int output_height) {
   switch (viewer->view_mode) {
-  case VIEW_MODE_FIT: return fit_scale(viewer, output_width, output_height);
+  case VIEW_MODE_AUTO: return auto_scale(viewer, output_width, output_height);
   case VIEW_MODE_FIT_WIDTH: return fit_width_scale(viewer, output_width);
   case VIEW_MODE_ACTUAL: return viewer->zoom_scale;
   }
@@ -355,8 +353,8 @@ static float view_scale(const Viewer *viewer, int output_width, int output_heigh
 static void view_scale_and_offset(const Viewer *viewer, int output_width, int output_height, float *scale, float *offset_x,
                                   float *offset_y) {
   switch (viewer->view_mode) {
-  case VIEW_MODE_FIT:
-    *scale = fit_scale(viewer, output_width, output_height);
+  case VIEW_MODE_AUTO:
+    *scale = auto_scale(viewer, output_width, output_height);
     *offset_x = ((float)output_width - (float)viewer->image_width * *scale) / 2.0f;
     *offset_y = ((float)output_height - (float)viewer->image_height * *scale) / 2.0f;
     break;
@@ -374,17 +372,9 @@ static void view_scale_and_offset(const Viewer *viewer, int output_width, int ou
   }
 }
 
-static void set_fit_view(Viewer *viewer) {
-  viewer->view_mode = VIEW_MODE_FIT;
-  viewer->view_center_x = (float)viewer->image_width / 2.0f;
-  viewer->view_center_y = (float)viewer->image_height / 2.0f;
-  viewer->zoom_scale = 1.0f;
-  viewer->dragging = false;
-}
-
 static void set_actual_size(Viewer *viewer) {
   if (viewer->view_mode == VIEW_MODE_ACTUAL) {
-    set_fit_view(viewer);
+    reset_view(viewer);
     return;
   }
 
@@ -398,7 +388,7 @@ static void set_actual_size(Viewer *viewer) {
 
 static void set_actual_size_at(Viewer *viewer, float anchor_x, float anchor_y) {
   if (viewer->view_mode == VIEW_MODE_ACTUAL) {
-    set_fit_view(viewer);
+    reset_view(viewer);
     return;
   }
 
@@ -444,12 +434,8 @@ static void toggle_view_mode_at(Viewer *viewer, float anchor_x, float anchor_y) 
     return;
   }
 
-  if (viewer->view_mode != VIEW_MODE_FIT) {
-    viewer->view_mode = VIEW_MODE_FIT;
-    viewer->view_center_x = (float)viewer->image_width / 2.0f;
-    viewer->view_center_y = (float)viewer->image_height / 2.0f;
-    viewer->zoom_scale = 1.0f;
-    viewer->dragging = false;
+  if (viewer->view_mode == VIEW_MODE_FIT_WIDTH) {
+    reset_view(viewer);
     return;
   }
 
@@ -537,7 +523,7 @@ static void zoom_window_point(Viewer *viewer, float window_x, float window_y, fl
 }
 
 static void start_drag(Viewer *viewer, float window_x, float window_y) {
-  if (viewer->view_mode == VIEW_MODE_FIT) { return; }
+  if (viewer->view_mode == VIEW_MODE_AUTO) { return; }
 
   int output_width = 0;
   int output_height = 0;
