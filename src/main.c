@@ -3,8 +3,13 @@
 #include "prefetch.h"
 
 #include <SDL3/SDL.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
+
+#define ZOOM_STEP 1.1f
+#define ZOOM_MIN 0.01f
+#define ZOOM_MAX 1024.0f
 
 typedef enum ViewMode {
   VIEW_MODE_ACTUAL,
@@ -22,6 +27,7 @@ typedef struct Viewer {
   ViewMode view_mode;
   float view_center_x;
   float view_center_y;
+  float zoom_scale;
   bool dragging;
   float drag_x;
   float drag_y;
@@ -39,6 +45,9 @@ static void reset_view(Viewer *viewer);
 static void toggle_view_mode_at(Viewer *viewer, float anchor_x, float anchor_y);
 static void toggle_view_mode_center(Viewer *viewer);
 static void toggle_view_mode_window_point(Viewer *viewer, float window_x, float window_y);
+static void zoom_at(Viewer *viewer, float anchor_x, float anchor_y, float factor);
+static void zoom_center(Viewer *viewer, float factor);
+static void zoom_window_point(Viewer *viewer, float window_x, float window_y, float factor);
 static void start_drag(Viewer *viewer, float window_x, float window_y);
 static void update_drag(Viewer *viewer, float window_x, float window_y);
 static void handle_key(Viewer *viewer, SDL_Keycode key);
@@ -84,6 +93,8 @@ int main(int argc, char *argv[]) {
         } else {
           update_drag(&viewer, event.motion.x, event.motion.y);
         }
+      } else if (event.type == SDL_EVENT_MOUSE_WHEEL && event.wheel.y != 0.0f) {
+        zoom_window_point(&viewer, event.wheel.mouse_x, event.wheel.mouse_y, powf(ZOOM_STEP, event.wheel.y));
       }
     }
     render_frame(&viewer);
@@ -193,6 +204,7 @@ static bool create_texture_from_image(SDL_Renderer *renderer, const Image *image
 static void reset_view(Viewer *viewer) {
   viewer->view_center_x = (float)viewer->image_width / 2.0f;
   viewer->view_center_y = (float)viewer->image_height / 2.0f;
+  viewer->zoom_scale = 1.0f;
   viewer->dragging = false;
 
   int output_width = 0;
@@ -222,6 +234,7 @@ static void toggle_view_mode_at(Viewer *viewer, float anchor_x, float anchor_y) 
     viewer->view_mode = VIEW_MODE_FIT;
     viewer->view_center_x = (float)viewer->image_width / 2.0f;
     viewer->view_center_y = (float)viewer->image_height / 2.0f;
+    viewer->zoom_scale = 1.0f;
     viewer->dragging = false;
     return;
   }
@@ -236,6 +249,7 @@ static void toggle_view_mode_at(Viewer *viewer, float anchor_x, float anchor_y) 
   const float actual_offset_y = anchor_y - image_y;
   viewer->view_center_x = (float)output_width / 2.0f - actual_offset_x;
   viewer->view_center_y = (float)output_height / 2.0f - actual_offset_y;
+  viewer->zoom_scale = 1.0f;
   viewer->view_mode = VIEW_MODE_ACTUAL;
   viewer->dragging = false;
 }
@@ -259,6 +273,61 @@ static void toggle_view_mode_window_point(Viewer *viewer, float window_x, float 
   toggle_view_mode_at(viewer, anchor_x, anchor_y);
 }
 
+static void zoom_at(Viewer *viewer, float anchor_x, float anchor_y, float factor) {
+  int output_width = 0;
+  int output_height = 0;
+  if (!SDL_GetRenderOutputSize(viewer->renderer, &output_width, &output_height) || output_width <= 0 || output_height <= 0) {
+    return;
+  }
+
+  float scale = 1.0f;
+  float offset_x = 0.0f;
+  float offset_y = 0.0f;
+  if (viewer->view_mode == VIEW_MODE_FIT) {
+    scale = fit_scale(viewer, output_width, output_height);
+    offset_x = ((float)output_width - (float)viewer->image_width * scale) / 2.0f;
+    offset_y = ((float)output_height - (float)viewer->image_height * scale) / 2.0f;
+  } else {
+    scale = viewer->zoom_scale;
+    offset_x = (float)output_width / 2.0f - viewer->view_center_x * scale;
+    offset_y = (float)output_height / 2.0f - viewer->view_center_y * scale;
+  }
+
+  const float image_x = (anchor_x - offset_x) / scale;
+  const float image_y = (anchor_y - offset_y) / scale;
+  float new_scale = scale * factor;
+  if (new_scale < ZOOM_MIN) { new_scale = ZOOM_MIN; }
+  if (new_scale > ZOOM_MAX) { new_scale = ZOOM_MAX; }
+  if (new_scale == scale) { return; }
+
+  const float new_offset_x = anchor_x - image_x * new_scale;
+  const float new_offset_y = anchor_y - image_y * new_scale;
+  viewer->view_center_x = ((float)output_width / 2.0f - new_offset_x) / new_scale;
+  viewer->view_center_y = ((float)output_height / 2.0f - new_offset_y) / new_scale;
+  viewer->zoom_scale = new_scale;
+  viewer->view_mode = VIEW_MODE_ACTUAL;
+  viewer->dragging = false;
+}
+
+static void zoom_center(Viewer *viewer, float factor) {
+  int output_width = 0;
+  int output_height = 0;
+  if (!SDL_GetRenderOutputSize(viewer->renderer, &output_width, &output_height) || output_width <= 0 || output_height <= 0) {
+    return;
+  }
+  zoom_at(viewer, (float)output_width / 2.0f, (float)output_height / 2.0f, factor);
+}
+
+static void zoom_window_point(Viewer *viewer, float window_x, float window_y, float factor) {
+  float anchor_x = 0.0f;
+  float anchor_y = 0.0f;
+  if (!SDL_RenderCoordinatesFromWindow(viewer->renderer, window_x, window_y, &anchor_x, &anchor_y)) {
+    zoom_center(viewer, factor);
+    return;
+  }
+  zoom_at(viewer, anchor_x, anchor_y, factor);
+}
+
 static void start_drag(Viewer *viewer, float window_x, float window_y) {
   if (viewer->view_mode != VIEW_MODE_ACTUAL) { return; }
 
@@ -267,7 +336,10 @@ static void start_drag(Viewer *viewer, float window_x, float window_y) {
   if (!SDL_GetRenderOutputSize(viewer->renderer, &output_width, &output_height) || output_width <= 0 || output_height <= 0) {
     return;
   }
-  if (viewer->image_width <= output_width && viewer->image_height <= output_height) { return; }
+  const float scale = viewer->zoom_scale;
+  if ((float)viewer->image_width * scale <= (float)output_width && (float)viewer->image_height * scale <= (float)output_height) {
+    return;
+  }
 
   float x = 0.0f;
   float y = 0.0f;
@@ -288,14 +360,20 @@ static void update_drag(Viewer *viewer, float window_x, float window_y) {
   viewer->drag_x = x;
   viewer->drag_y = y;
 
-  viewer->view_center_x -= delta_x;
-  viewer->view_center_y -= delta_y;
+  const float scale = viewer->zoom_scale;
+  viewer->view_center_x -= delta_x / scale;
+  viewer->view_center_y -= delta_y / scale;
 }
 
 static void handle_key(Viewer *viewer, SDL_Keycode key) {
   switch (key) {
   case SDLK_Q: viewer->running = false; break;
   case SDLK_SPACE: toggle_view_mode_center(viewer); break;
+  case SDLK_EQUALS:
+  case SDLK_PLUS:
+  case SDLK_KP_PLUS: zoom_center(viewer, ZOOM_STEP); break;
+  case SDLK_MINUS:
+  case SDLK_KP_MINUS: zoom_center(viewer, 1.0f / ZOOM_STEP); break;
   case SDLK_J:
   case SDLK_L:
   case SDLK_N: switch_image(viewer, 1); break;
@@ -371,8 +449,9 @@ static void render_frame(Viewer *viewer) {
     offset_x = ((float)output_width - (float)viewer->image_width * scale) / 2.0f;
     offset_y = ((float)output_height - (float)viewer->image_height * scale) / 2.0f;
   } else {
-    offset_x = (float)output_width / 2.0f - viewer->view_center_x;
-    offset_y = (float)output_height / 2.0f - viewer->view_center_y;
+    scale = viewer->zoom_scale;
+    offset_x = (float)output_width / 2.0f - viewer->view_center_x * scale;
+    offset_y = (float)output_height / 2.0f - viewer->view_center_y * scale;
   }
 
   const SDL_FRect dest = {
