@@ -91,11 +91,13 @@ int main(int argc, char *argv[]) {
       } else if (event.type == SDL_EVENT_KEY_DOWN) {
         handle_key(&viewer, event.key.key);
       } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT) {
-        if (event.button.clicks == 2) {
+        if (event.button.clicks >= 2 && event.button.clicks % 2 == 0) {
           viewer.dragging = false;
           toggle_view_mode_window_point(&viewer, event.button.x, event.button.y);
-        } else {
+        } else if (event.button.clicks <= 1) {
           start_drag(&viewer, event.button.x, event.button.y);
+        } else {
+          viewer.dragging = false;
         }
       } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE) {
         set_actual_size_window_point(&viewer, event.button.x, event.button.y);
