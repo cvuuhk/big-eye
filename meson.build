@@ -19,6 +19,7 @@ executable(
     'big-eye',
     'src/main.c',
     'src/image.c',
+    'src/navigator.c',
     dependencies: [sdl3, libpng],
     install: true,
 )

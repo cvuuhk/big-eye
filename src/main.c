@@ -1,9 +1,50 @@
 #include "image.h"
+#include "navigator.h"
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
 
 static void print_usage(const char *program) { fprintf(stderr, "usage: %s <image.png>\n", program); }
+
+static bool switch_image(Navigator *navigator, int direction, SDL_Renderer *renderer, SDL_Window *window, SDL_Texture **texture,
+                         int *image_width, int *image_height) {
+  if (navigator->count <= 1) { return false; }
+
+  for (size_t attempt = 0; attempt < navigator->count; ++attempt) {
+    const char *path = direction > 0 ? navigator_next(navigator) : navigator_prev(navigator);
+    char error[256];
+    Image image = {};
+    if (!image_load(path, &image, error, sizeof(error))) {
+      fprintf(stderr, "failed to load %s: %s\n", path, error);
+      continue;
+    }
+
+    SDL_Texture *new_texture =
+        SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, image.width, image.height);
+    if (new_texture == nullptr) {
+      fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError());
+      image_free(&image);
+      continue;
+    }
+
+    if (!SDL_UpdateTexture(new_texture, nullptr, image.pixels, image.width * 4)) {
+      fprintf(stderr, "SDL_UpdateTexture failed: %s\n", SDL_GetError());
+      SDL_DestroyTexture(new_texture);
+      image_free(&image);
+      continue;
+    }
+
+    SDL_DestroyTexture(*texture);
+    *texture = new_texture;
+    *image_width = image.width;
+    *image_height = image.height;
+    image_free(&image);
+    SDL_SetWindowTitle(window, path);
+    return true;
+  }
+
+  return false;
+}
 
 int main(int argc, char *argv[]) {
   if (argc != 2) {
@@ -13,17 +54,26 @@ int main(int argc, char *argv[]) {
 
   const char *path = argv[1];
   char error[256];
-  Image image = {};
-  if (!image_load(path, &image, error, sizeof(error))) {
-    fprintf(stderr, "failed to load %s: %s\n", path, error);
+  Navigator navigator = {};
+  if (!navigator_init(&navigator, path, error, sizeof(error))) {
+    fprintf(stderr, "failed to scan %s: %s\n", path, error);
     return 1;
   }
-  const int image_width = image.width;
-  const int image_height = image.height;
+
+  const char *current_path = navigator_current(&navigator);
+  Image image = {};
+  if (!image_load(current_path, &image, error, sizeof(error))) {
+    fprintf(stderr, "failed to load %s: %s\n", current_path, error);
+    navigator_free(&navigator);
+    return 1;
+  }
+  int image_width = image.width;
+  int image_height = image.height;
 
   if (!SDL_Init(SDL_INIT_VIDEO)) {
     fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
     image_free(&image);
+    navigator_free(&navigator);
     return 1;
   }
 
@@ -32,9 +82,10 @@ int main(int argc, char *argv[]) {
     fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
     SDL_Quit();
     image_free(&image);
+    navigator_free(&navigator);
     return 1;
   }
-  SDL_SetWindowTitle(window, path);
+  SDL_SetWindowTitle(window, current_path);
 
   SDL_Renderer *renderer = SDL_CreateRenderer(window, nullptr);
   if (renderer == nullptr) {
@@ -42,6 +93,7 @@ int main(int argc, char *argv[]) {
     SDL_DestroyWindow(window);
     SDL_Quit();
     image_free(&image);
+    navigator_free(&navigator);
     return 1;
   }
 
@@ -52,6 +104,7 @@ int main(int argc, char *argv[]) {
     SDL_DestroyWindow(window);
     SDL_Quit();
     image_free(&image);
+    navigator_free(&navigator);
     return 1;
   }
 
@@ -62,6 +115,7 @@ int main(int argc, char *argv[]) {
     SDL_DestroyWindow(window);
     SDL_Quit();
     image_free(&image);
+    navigator_free(&navigator);
     return 1;
   }
   image_free(&image);
@@ -72,8 +126,17 @@ int main(int argc, char *argv[]) {
     while (SDL_PollEvent(&event)) {
       if (event.type == SDL_EVENT_QUIT) {
         running = false;
-      } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_Q) {
-        running = false;
+      } else if (event.type == SDL_EVENT_KEY_DOWN) {
+        switch (event.key.key) {
+        case SDLK_Q: running = false; break;
+        case SDLK_J:
+        case SDLK_L:
+        case SDLK_N: switch_image(&navigator, 1, renderer, window, &texture, &image_width, &image_height); break;
+        case SDLK_K:
+        case SDLK_H:
+        case SDLK_P: switch_image(&navigator, -1, renderer, window, &texture, &image_width, &image_height); break;
+        default: break;
+        }
       }
     }
 
@@ -108,5 +171,6 @@ int main(int argc, char *argv[]) {
   SDL_DestroyRenderer(renderer);
   SDL_DestroyWindow(window);
   SDL_Quit();
+  navigator_free(&navigator);
   return 0;
 }
