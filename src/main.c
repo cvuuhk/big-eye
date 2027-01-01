@@ -11,6 +11,8 @@
 #define ZOOM_MIN 0.01f
 #define ZOOM_MAX 1024.0f
 
+static constexpr float DRAG_SENSITIVITY = 2.5f;
+
 typedef enum ViewMode {
   VIEW_MODE_ACTUAL,
   VIEW_MODE_FIT,
@@ -395,8 +397,8 @@ static void update_drag(Viewer *viewer, float window_x, float window_y) {
   viewer->drag_y = y;
 
   const float scale = viewer->zoom_scale;
-  viewer->view_center_x -= delta_x / scale;
-  viewer->view_center_y -= delta_y / scale;
+  viewer->view_center_x -= delta_x * DRAG_SENSITIVITY / scale;
+  viewer->view_center_y -= delta_y * DRAG_SENSITIVITY / scale;
   clamp_view(viewer);
 }
 
