@@ -11,5 +11,13 @@ typedef struct Image {
   uint8_t *pixels; // RGBA32, 4 bytes per pixel
 } Image;
 
-BigEyeError *image_load(const char *path, Image *image);
+typedef struct ImageLoadResult {
+  bool success;
+  union {
+    Image image;
+    BigEyeError *error;
+  };
+} ImageLoadResult;
+
+ImageLoadResult image_load(const char *path);
 void image_free(Image *image);

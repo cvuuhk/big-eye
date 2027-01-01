@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bigeye_error.h"
 #include "image.h"
 
 #include <stdbool.h>
@@ -7,13 +8,31 @@
 
 typedef struct Prefetcher Prefetcher;
 
-typedef enum PrefetchResult {
-  PREFETCH_NOT_FOUND,
-  PREFETCH_READY,
-  PREFETCH_FAILED,
-} PrefetchResult;
+typedef struct PrefetcherCreateResult {
+  bool success;
+  union {
+    Prefetcher *prefetcher;
+    BigEyeError *error;
+  };
+} PrefetcherCreateResult;
 
-bool prefetcher_create(Prefetcher **prefetcher);
+typedef struct PrefetcherRequestResult {
+  bool success;
+  union {
+    Prefetcher *prefetcher;
+    BigEyeError *error;
+  };
+} PrefetcherRequestResult;
+
+typedef struct PrefetcherTakeResult {
+  bool success;
+  union {
+    Image image;
+    BigEyeError *error;
+  };
+} PrefetcherTakeResult;
+
+PrefetcherCreateResult prefetcher_create(void);
 void prefetcher_destroy(Prefetcher *prefetcher);
-void prefetcher_request(Prefetcher *prefetcher, size_t slot, const char *path);
-PrefetchResult prefetcher_take(Prefetcher *prefetcher, const char *path, Image *image);
+PrefetcherRequestResult prefetcher_request(Prefetcher *prefetcher, size_t slot, const char *path);
+PrefetcherTakeResult prefetcher_take(Prefetcher *prefetcher, const char *path);

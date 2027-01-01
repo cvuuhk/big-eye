@@ -12,7 +12,15 @@ typedef struct Navigator {
   size_t index;
 } Navigator;
 
-BigEyeError *navigator_init(Navigator *navigator, const char *path);
+typedef struct NavigatorInitResult {
+  bool success;
+  union {
+    Navigator navigator;
+    BigEyeError *error;
+  };
+} NavigatorInitResult;
+
+NavigatorInitResult navigator_init(const char *path);
 void navigator_free(Navigator *navigator);
 const char *navigator_current(const Navigator *navigator);
 const char *navigator_peek(const Navigator *navigator, int offset);

@@ -51,9 +51,13 @@ static void *worker_main(void *arg) {
     Image image = {};
     bool success = false;
     if (path != nullptr) {
-      BigEyeError *error = image_load(path, &image);
-      success = error == nullptr;
-      bigeye_error_free(error);
+      ImageLoadResult loaded = image_load(path);
+      if (loaded.success) {
+        image = loaded.image;
+        success = true;
+      } else {
+        bigeye_error_free(loaded.error);
+      }
     }
 
     pthread_mutex_lock(&slot->mutex);
@@ -77,22 +81,27 @@ static void *worker_main(void *arg) {
   return nullptr;
 }
 
-bool prefetcher_create(Prefetcher **out) {
-  *out = nullptr;
+PrefetcherCreateResult prefetcher_create(void) {
+  PrefetcherCreateResult result = {};
   Prefetcher *prefetcher = malloc(sizeof(*prefetcher));
-  if (prefetcher == nullptr) { return false; }
+  if (prefetcher == nullptr) {
+    result.error = bigeye_error_create("out of memory");
+    return result;
+  }
   *prefetcher = (Prefetcher){};
 
   for (size_t i = 0; i < 2; ++i) {
     PrefetchSlot *slot = &prefetcher->slots[i];
     if (pthread_mutex_init(&slot->mutex, nullptr) != 0) {
       prefetcher_destroy(prefetcher);
-      return false;
+      result.error = bigeye_error_create("failed to initialize prefetch mutex");
+      return result;
     }
     slot->mutex_ready = true;
     if (pthread_cond_init(&slot->cond, nullptr) != 0) {
       prefetcher_destroy(prefetcher);
-      return false;
+      result.error = bigeye_error_create("failed to initialize prefetch condition variable");
+      return result;
     }
     slot->cond_ready = true;
   }
@@ -101,13 +110,15 @@ bool prefetcher_create(Prefetcher **out) {
     PrefetchSlot *slot = &prefetcher->slots[i];
     if (pthread_create(&slot->thread, nullptr, worker_main, slot) != 0) {
       prefetcher_destroy(prefetcher);
-      return false;
+      result.error = bigeye_error_create("failed to create prefetch thread");
+      return result;
     }
     slot->started = true;
   }
 
-  *out = prefetcher;
-  return true;
+  result.success = true;
+  result.prefetcher = prefetcher;
+  return result;
 }
 
 void prefetcher_destroy(Prefetcher *prefetcher) {
@@ -134,9 +145,23 @@ void prefetcher_destroy(Prefetcher *prefetcher) {
   free(prefetcher);
 }
 
-void prefetcher_request(Prefetcher *prefetcher, size_t slot_index, const char *path) {
-  PrefetchSlot *slot = &prefetcher->slots[slot_index];
+PrefetcherRequestResult prefetcher_request(Prefetcher *prefetcher, size_t slot_index, const char *path) {
+  PrefetcherRequestResult result = {};
+  if (prefetcher == nullptr || slot_index >= 2) {
+    result.error = bigeye_error_create("invalid prefetch slot");
+    return result;
+  }
 
+  char *copy = nullptr;
+  if (path != nullptr) {
+    copy = duplicate_string(path);
+    if (copy == nullptr) {
+      result.error = bigeye_error_create("out of memory");
+      return result;
+    }
+  }
+
+  PrefetchSlot *slot = &prefetcher->slots[slot_index];
   pthread_mutex_lock(&slot->mutex);
   if (path == nullptr) {
     slot->generation++;
@@ -148,28 +173,41 @@ void prefetcher_request(Prefetcher *prefetcher, size_t slot_index, const char *p
     slot->done = false;
     slot->success = false;
     pthread_mutex_unlock(&slot->mutex);
-    return;
+    result.success = true;
+    result.prefetcher = prefetcher;
+    return result;
   }
 
   if (slot->target_path != nullptr && strcmp(slot->target_path, path) == 0) {
     pthread_mutex_unlock(&slot->mutex);
-    return;
+    free(copy);
+    result.success = true;
+    result.prefetcher = prefetcher;
+    return result;
   }
 
   slot->generation++;
   free(slot->target_path);
-  slot->target_path = duplicate_string(path);
+  slot->target_path = copy;
   if (slot->done && slot->success) { image_free(&slot->image); }
   slot->image = (Image){};
   slot->done = false;
   slot->success = false;
-  slot->pending = slot->target_path != nullptr;
+  slot->pending = true;
   pthread_cond_broadcast(&slot->cond);
   pthread_mutex_unlock(&slot->mutex);
+
+  result.success = true;
+  result.prefetcher = prefetcher;
+  return result;
 }
 
-PrefetchResult prefetcher_take(Prefetcher *prefetcher, const char *path, Image *image) {
-  *image = (Image){};
+PrefetcherTakeResult prefetcher_take(Prefetcher *prefetcher, const char *path) {
+  PrefetcherTakeResult result = {};
+  if (prefetcher == nullptr || path == nullptr) {
+    result.error = bigeye_error_create("invalid prefetch request");
+    return result;
+  }
 
   for (size_t i = 0; i < 2; ++i) {
     PrefetchSlot *slot = &prefetcher->slots[i];
@@ -182,8 +220,11 @@ PrefetchResult prefetcher_take(Prefetcher *prefetcher, const char *path, Image *
     while (!slot->done) { pthread_cond_wait(&slot->cond, &slot->mutex); }
     const bool success = slot->success;
     if (success) {
-      *image = slot->image;
+      result.success = true;
+      result.image = slot->image;
       slot->image = (Image){};
+    } else {
+      result.error = bigeye_error_create("failed to decode prefetched image");
     }
 
     slot->generation++;
@@ -194,8 +235,9 @@ PrefetchResult prefetcher_take(Prefetcher *prefetcher, const char *path, Image *
     slot->done = false;
     slot->success = false;
     pthread_mutex_unlock(&slot->mutex);
-    return success ? PREFETCH_READY : PREFETCH_FAILED;
+    return result;
   }
 
-  return PREFETCH_NOT_FOUND;
+  result.error = bigeye_error_create("image not prefetched");
+  return result;
 }

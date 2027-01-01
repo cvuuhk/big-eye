@@ -8,21 +8,26 @@
 
 static void print_usage(const char *program) { fprintf(stderr, "usage: %s <image.png>\n", program); }
 
+static void request_prefetch(Prefetcher *prefetcher, size_t slot, const char *path) {
+  PrefetcherRequestResult result = prefetcher_request(prefetcher, slot, path);
+  if (!result.success) { bigeye_error_free(result.error); }
+}
+
 static void update_prefetch(Prefetcher *prefetcher, const Navigator *navigator) {
   if (navigator->count <= 1) {
-    prefetcher_request(prefetcher, 0, nullptr);
-    prefetcher_request(prefetcher, 1, nullptr);
+    request_prefetch(prefetcher, 0, nullptr);
+    request_prefetch(prefetcher, 1, nullptr);
     return;
   }
 
   const char *prev_path = navigator_peek(navigator, -1);
   const char *next_path = navigator_peek(navigator, 1);
   if (prev_path != nullptr && next_path != nullptr && strcmp(prev_path, next_path) == 0) {
-    prefetcher_request(prefetcher, 0, prev_path);
-    prefetcher_request(prefetcher, 1, nullptr);
+    request_prefetch(prefetcher, 0, prev_path);
+    request_prefetch(prefetcher, 1, nullptr);
   } else {
-    prefetcher_request(prefetcher, 0, prev_path);
-    prefetcher_request(prefetcher, 1, next_path);
+    request_prefetch(prefetcher, 0, prev_path);
+    request_prefetch(prefetcher, 1, next_path);
   }
 }
 
@@ -33,18 +38,18 @@ static bool switch_image(Navigator *navigator, Prefetcher *prefetcher, int direc
   for (size_t attempt = 0; attempt < navigator->count; ++attempt) {
     const char *path = direction > 0 ? navigator_next(navigator) : navigator_prev(navigator);
     Image image = {};
-    const PrefetchResult prefetch_result = prefetcher_take(prefetcher, path, &image);
-    if (prefetch_result == PREFETCH_FAILED) {
-      fprintf(stderr, "failed to load %s\n", path);
-      continue;
-    }
-    if (prefetch_result == PREFETCH_NOT_FOUND) {
-      BigEyeError *error = image_load(path, &image);
-      if (error != nullptr) {
-        fprintf(stderr, "failed to load %s: %s\n", path, error->message);
-        bigeye_error_free(error);
+    PrefetcherTakeResult prefetched = prefetcher_take(prefetcher, path);
+    if (prefetched.success) {
+      image = prefetched.image;
+    } else {
+      bigeye_error_free(prefetched.error);
+      ImageLoadResult loaded = image_load(path);
+      if (!loaded.success) {
+        fprintf(stderr, "failed to load %s: %s\n", path, loaded.error->message);
+        bigeye_error_free(loaded.error);
         continue;
       }
+      image = loaded.image;
     }
 
     SDL_Texture *new_texture =
@@ -81,23 +86,23 @@ int main(int argc, char *argv[]) {
   }
 
   const char *path = argv[1];
-  Navigator navigator = {};
-  BigEyeError *error = navigator_init(&navigator, path);
-  if (error != nullptr) {
-    fprintf(stderr, "failed to scan %s: %s\n", path, error->message);
-    bigeye_error_free(error);
+  NavigatorInitResult navigator_result = navigator_init(path);
+  if (!navigator_result.success) {
+    fprintf(stderr, "failed to scan %s: %s\n", path, navigator_result.error->message);
+    bigeye_error_free(navigator_result.error);
     return 1;
   }
+  Navigator navigator = navigator_result.navigator;
 
   const char *current_path = navigator_current(&navigator);
-  Image image = {};
-  error = image_load(current_path, &image);
-  if (error != nullptr) {
-    fprintf(stderr, "failed to load %s: %s\n", current_path, error->message);
-    bigeye_error_free(error);
+  ImageLoadResult image_result = image_load(current_path);
+  if (!image_result.success) {
+    fprintf(stderr, "failed to load %s: %s\n", current_path, image_result.error->message);
+    bigeye_error_free(image_result.error);
     navigator_free(&navigator);
     return 1;
   }
+  Image image = image_result.image;
   int image_width = image.width;
   int image_height = image.height;
 
@@ -151,9 +156,10 @@ int main(int argc, char *argv[]) {
   }
   image_free(&image);
 
-  Prefetcher *prefetcher = nullptr;
-  if (!prefetcher_create(&prefetcher)) {
-    fprintf(stderr, "prefetcher_create failed\n");
+  PrefetcherCreateResult prefetcher_result = prefetcher_create();
+  if (!prefetcher_result.success) {
+    fprintf(stderr, "prefetcher_create failed: %s\n", prefetcher_result.error->message);
+    bigeye_error_free(prefetcher_result.error);
     SDL_DestroyTexture(texture);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
@@ -161,6 +167,7 @@ int main(int argc, char *argv[]) {
     navigator_free(&navigator);
     return 1;
   }
+  Prefetcher *prefetcher = prefetcher_result.prefetcher;
   update_prefetch(prefetcher, &navigator);
 
   bool running = true;

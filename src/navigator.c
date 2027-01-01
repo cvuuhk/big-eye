@@ -8,6 +8,14 @@
 #include <string.h>
 #include <sys/stat.h>
 
+typedef struct AppendPathResult {
+  bool success;
+  union {
+    Navigator *navigator;
+    BigEyeError *error;
+  };
+} AppendPathResult;
+
 static char *duplicate_string(const char *text) {
   const size_t length = strlen(text) + 1;
   char *copy = malloc(length);
@@ -78,32 +86,47 @@ static char *directory_prefix(const char *path) {
   return prefix;
 }
 
-static BigEyeError *append_path(Navigator *navigator, const char *path) {
+static AppendPathResult append_path(Navigator *navigator, const char *path) {
+  AppendPathResult result = {};
+
   if (navigator->count == navigator->capacity) {
     const size_t new_capacity = navigator->capacity == 0 ? 16 : navigator->capacity * 2;
     char **new_paths = realloc(navigator->paths, new_capacity * sizeof(char *));
-    if (new_paths == nullptr) { return bigeye_error_create("out of memory"); }
+    if (new_paths == nullptr) {
+      result.error = bigeye_error_create("out of memory");
+      return result;
+    }
     navigator->paths = new_paths;
     navigator->capacity = new_capacity;
   }
 
   char *copy = duplicate_string(path);
-  if (copy == nullptr) { return bigeye_error_create("out of memory"); }
+  if (copy == nullptr) {
+    result.error = bigeye_error_create("out of memory");
+    return result;
+  }
   navigator->paths[navigator->count++] = copy;
-  return nullptr;
+  result.success = true;
+  result.navigator = navigator;
+  return result;
 }
 
-BigEyeError *navigator_init(Navigator *navigator, const char *path) {
-  *navigator = (Navigator){};
+NavigatorInitResult navigator_init(const char *path) {
+  NavigatorInitResult result = {};
+  Navigator navigator = {};
 
   char *prefix = directory_prefix(path);
-  if (prefix == nullptr) { return bigeye_error_create("out of memory"); }
+  if (prefix == nullptr) {
+    result.error = bigeye_error_create("out of memory");
+    return result;
+  }
 
   const char *directory = prefix[0] == '\0' ? "." : prefix;
   DIR *dir = opendir(directory);
   if (dir == nullptr) {
     free(prefix);
-    return bigeye_error_create("failed to open directory");
+    result.error = bigeye_error_create("failed to open directory");
+    return result;
   }
 
   struct dirent *entry;
@@ -116,8 +139,9 @@ BigEyeError *navigator_init(Navigator *navigator, const char *path) {
     if (full_path == nullptr) {
       closedir(dir);
       free(prefix);
-      navigator_free(navigator);
-      return bigeye_error_create("out of memory");
+      navigator_free(&navigator);
+      result.error = bigeye_error_create("out of memory");
+      return result;
     }
     memcpy(full_path, prefix, prefix_length);
     memcpy(full_path + prefix_length, entry->d_name, name_length + 1);
@@ -128,42 +152,48 @@ BigEyeError *navigator_init(Navigator *navigator, const char *path) {
       continue;
     }
 
-    BigEyeError *error = append_path(navigator, full_path);
-    if (error != nullptr) {
-      free(full_path);
+    AppendPathResult appended = append_path(&navigator, full_path);
+    free(full_path);
+    if (!appended.success) {
       closedir(dir);
       free(prefix);
-      navigator_free(navigator);
-      return error;
+      navigator_free(&navigator);
+      result.error = appended.error;
+      return result;
     }
-    free(full_path);
   }
   closedir(dir);
   free(prefix);
 
-  qsort(navigator->paths, navigator->count, sizeof(char *), compare_paths);
-  for (size_t i = 0; i < navigator->count; ++i) {
-    if (strcmp(navigator->paths[i], path) == 0) {
-      navigator->index = i;
-      return nullptr;
+  qsort(navigator.paths, navigator.count, sizeof(char *), compare_paths);
+  for (size_t i = 0; i < navigator.count; ++i) {
+    if (strcmp(navigator.paths[i], path) == 0) {
+      navigator.index = i;
+      result.success = true;
+      result.navigator = navigator;
+      return result;
     }
   }
 
-  BigEyeError *error = append_path(navigator, path);
-  if (error != nullptr) {
-    navigator_free(navigator);
-    return error;
+  AppendPathResult appended = append_path(&navigator, path);
+  if (!appended.success) {
+    navigator_free(&navigator);
+    result.error = appended.error;
+    return result;
   }
-  qsort(navigator->paths, navigator->count, sizeof(char *), compare_paths);
-  for (size_t i = 0; i < navigator->count; ++i) {
-    if (strcmp(navigator->paths[i], path) == 0) {
-      navigator->index = i;
-      return nullptr;
+  qsort(navigator.paths, navigator.count, sizeof(char *), compare_paths);
+  for (size_t i = 0; i < navigator.count; ++i) {
+    if (strcmp(navigator.paths[i], path) == 0) {
+      navigator.index = i;
+      result.success = true;
+      result.navigator = navigator;
+      return result;
     }
   }
 
-  navigator_free(navigator);
-  return bigeye_error_create("failed to locate image in directory");
+  navigator_free(&navigator);
+  result.error = bigeye_error_create("failed to locate image in directory");
+  return result;
 }
 
 void navigator_free(Navigator *navigator) {
