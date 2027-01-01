@@ -22,6 +22,9 @@ typedef struct Viewer {
   ViewMode view_mode;
   float view_center_x;
   float view_center_y;
+  bool dragging;
+  float drag_x;
+  float drag_y;
   bool sdl_initialized;
   bool running;
 } Viewer;
@@ -36,6 +39,8 @@ static void reset_view(Viewer *viewer);
 static void toggle_view_mode_at(Viewer *viewer, float anchor_x, float anchor_y);
 static void toggle_view_mode_center(Viewer *viewer);
 static void toggle_view_mode_window_point(Viewer *viewer, float window_x, float window_y);
+static void start_drag(Viewer *viewer, float window_x, float window_y);
+static void update_drag(Viewer *viewer, float window_x, float window_y);
 static void handle_key(Viewer *viewer, SDL_Keycode key);
 static void switch_image(Viewer *viewer, int direction);
 static void update_prefetch(Viewer *viewer);
@@ -64,9 +69,21 @@ int main(int argc, char *argv[]) {
         viewer.running = false;
       } else if (event.type == SDL_EVENT_KEY_DOWN) {
         handle_key(&viewer, event.key.key);
-      } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT &&
-                 event.button.clicks == 2) {
-        toggle_view_mode_window_point(&viewer, event.button.x, event.button.y);
+      } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT) {
+        if (event.button.clicks == 2) {
+          viewer.dragging = false;
+          toggle_view_mode_window_point(&viewer, event.button.x, event.button.y);
+        } else {
+          start_drag(&viewer, event.button.x, event.button.y);
+        }
+      } else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT) {
+        viewer.dragging = false;
+      } else if (event.type == SDL_EVENT_MOUSE_MOTION) {
+        if ((event.motion.state & SDL_BUTTON_LMASK) == 0) {
+          viewer.dragging = false;
+        } else {
+          update_drag(&viewer, event.motion.x, event.motion.y);
+        }
       }
     }
     render_frame(&viewer);
@@ -176,6 +193,7 @@ static bool create_texture_from_image(SDL_Renderer *renderer, const Image *image
 static void reset_view(Viewer *viewer) {
   viewer->view_center_x = (float)viewer->image_width / 2.0f;
   viewer->view_center_y = (float)viewer->image_height / 2.0f;
+  viewer->dragging = false;
 
   int output_width = 0;
   int output_height = 0;
@@ -204,6 +222,7 @@ static void toggle_view_mode_at(Viewer *viewer, float anchor_x, float anchor_y) 
     viewer->view_mode = VIEW_MODE_FIT;
     viewer->view_center_x = (float)viewer->image_width / 2.0f;
     viewer->view_center_y = (float)viewer->image_height / 2.0f;
+    viewer->dragging = false;
     return;
   }
 
@@ -218,6 +237,7 @@ static void toggle_view_mode_at(Viewer *viewer, float anchor_x, float anchor_y) 
   viewer->view_center_x = (float)output_width / 2.0f - actual_offset_x;
   viewer->view_center_y = (float)output_height / 2.0f - actual_offset_y;
   viewer->view_mode = VIEW_MODE_ACTUAL;
+  viewer->dragging = false;
 }
 
 static void toggle_view_mode_center(Viewer *viewer) {
@@ -237,6 +257,39 @@ static void toggle_view_mode_window_point(Viewer *viewer, float window_x, float 
     return;
   }
   toggle_view_mode_at(viewer, anchor_x, anchor_y);
+}
+
+static void start_drag(Viewer *viewer, float window_x, float window_y) {
+  if (viewer->view_mode != VIEW_MODE_ACTUAL) { return; }
+
+  int output_width = 0;
+  int output_height = 0;
+  if (!SDL_GetRenderOutputSize(viewer->renderer, &output_width, &output_height) || output_width <= 0 || output_height <= 0) {
+    return;
+  }
+  if (viewer->image_width <= output_width && viewer->image_height <= output_height) { return; }
+
+  float x = 0.0f;
+  float y = 0.0f;
+  if (!SDL_RenderCoordinatesFromWindow(viewer->renderer, window_x, window_y, &x, &y)) { return; }
+  viewer->dragging = true;
+  viewer->drag_x = x;
+  viewer->drag_y = y;
+}
+
+static void update_drag(Viewer *viewer, float window_x, float window_y) {
+  if (!viewer->dragging) { return; }
+
+  float x = 0.0f;
+  float y = 0.0f;
+  if (!SDL_RenderCoordinatesFromWindow(viewer->renderer, window_x, window_y, &x, &y)) { return; }
+  const float delta_x = x - viewer->drag_x;
+  const float delta_y = y - viewer->drag_y;
+  viewer->drag_x = x;
+  viewer->drag_y = y;
+
+  viewer->view_center_x -= delta_x;
+  viewer->view_center_y -= delta_y;
 }
 
 static void handle_key(Viewer *viewer, SDL_Keycode key) {
