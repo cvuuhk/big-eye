@@ -267,20 +267,19 @@ const char *navigator_current(const Navigator *navigator) {
 
 const char *navigator_peek(const Navigator *navigator, int offset) {
   if (navigator->count == 0) { return nullptr; }
-  long long index = (long long)navigator->index + offset;
-  index %= (long long)navigator->count;
-  if (index < 0) { index += (long long)navigator->count; }
+  const long long index = (long long)navigator->index + offset;
+  if (index < 0 || index >= (long long)navigator->count) { return nullptr; }
   return navigator->paths[(size_t)index];
 }
 
 const char *navigator_next(Navigator *navigator) {
-  if (navigator->count == 0) { return nullptr; }
-  navigator->index = (navigator->index + 1) % navigator->count;
+  if (navigator->count == 0 || navigator->index + 1 >= navigator->count) { return nullptr; }
+  navigator->index++;
   return navigator->paths[navigator->index];
 }
 
 const char *navigator_prev(Navigator *navigator) {
-  if (navigator->count == 0) { return nullptr; }
-  navigator->index = (navigator->index + navigator->count - 1) % navigator->count;
+  if (navigator->count == 0 || navigator->index == 0) { return nullptr; }
+  navigator->index--;
   return navigator->paths[navigator->index];
 }

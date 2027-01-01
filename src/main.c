@@ -555,9 +555,14 @@ static void handle_key(Viewer *viewer, SDL_Keycode key) {
 
 static void switch_image(Viewer *viewer, int direction) {
   if (viewer->navigator.count <= 1) { return; }
+  const size_t start_index = viewer->navigator.index;
 
   for (size_t attempt = 0; attempt < viewer->navigator.count; ++attempt) {
     const char *path = direction > 0 ? navigator_next(&viewer->navigator) : navigator_prev(&viewer->navigator);
+    if (path == nullptr) {
+      viewer->navigator.index = start_index;
+      return;
+    }
     Image image = {};
     if (!take_prefetched_image(viewer->prefetcher, path, &image) && !load_image(path, &image)) { continue; }
 
@@ -578,6 +583,7 @@ static void switch_image(Viewer *viewer, int direction) {
     update_prefetch(viewer);
     return;
   }
+  viewer->navigator.index = start_index;
 }
 
 static void request_prefetch(Prefetcher *prefetcher, size_t slot, const char *path) {
