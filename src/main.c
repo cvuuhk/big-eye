@@ -118,8 +118,7 @@ int main(int argc, char *argv[]) {
           viewer.dragging = false;
         }
       } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE) {
-        const Anchor anchor = window_anchor(&viewer, event.button.x, event.button.y);
-        set_actual_size(&viewer, &anchor);
+        viewer.running = false;
       } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_RIGHT) {
         int window_width = 0;
         int window_height = 0;
@@ -535,8 +534,10 @@ static void update_drag(Viewer *viewer, float window_x, float window_y) {
 static void handle_key(Viewer *viewer, SDL_Keycode key) {
   switch (key) {
   case SDLK_Q: viewer->running = false; break;
-  case SDLK_S: set_actual_size(viewer, nullptr); break;
-  case SDLK_SPACE: toggle_view_mode_at(viewer, nullptr); break;
+  case SDLK_A: set_actual_size(viewer, nullptr); break;
+  case SDLK_W:
+  case SDLK_RETURN:
+  case SDLK_KP_ENTER: toggle_view_mode_at(viewer, nullptr); break;
   case SDLK_KP_PLUS:
   case SDLK_RIGHTBRACKET: zoom_at(viewer, nullptr, ZOOM_STEP); break;
   case SDLK_KP_MINUS:
